@@ -78,3 +78,22 @@ event.
   - a handler that is not a lambda is refused at build.
 - **Mutation controls:** `scripts/handlers_resumable_mutations.py`, `just
   e14-handlers-resumable`, 7 mutants.
+
+## Amended, 2027-01-01: a handler may bind again a name that it captures
+
+`on:press={() => { let item = item.open; n = item }}` reads one `item` and makes
+another. What a handler captured was decided by name, and a name that it bound
+anywhere was its own everywhere, so nothing was captured and the build said
+"`item` is not bound here". It was so of a `let`, an arm's name and a function
+value's parameter.
+
+- **What is a handler's own is decided by where it is bound** (ADR-0063), and
+  what is bound around it is captured. One rule says so, for the captures, for
+  each path that the page carries, for what a host computes of one, and for what
+  a listed handler is told that it did not list (PW5025).
+- **A path is the one that is read.** A capture whose name was bound again was
+  carried whole, since a field could have been the other's. It no longer is.
+
+`handlers.rs`, `handler_captures.rs`, `captured_members.rs`, and six more mutants
+of `scripts/handlers_resumable_mutations.py`. Sixteen handlers were served, and
+each run on what its page carried.

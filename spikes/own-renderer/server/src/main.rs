@@ -982,6 +982,7 @@ mod data;
 mod faults;
 mod feed;
 mod feed_pg;
+mod first_rows;
 mod operator;
 // The parallel tracks' modules (ADR-0253, docs/PARALLEL.md): each reached
 // from this file only at the seams marked `TRACK SEAM`.
@@ -1532,6 +1533,12 @@ struct Server {
     /// names none.
     payments: std::sync::OnceLock<Arc<payments::Payments>>,
 }
+
+/// **How long a press's runs wait for its session's lock, all together**: a
+/// second under the ten its page gives a send (`sendDeadline`, ADR-0381). It
+/// bounds those waits alone: not what comes before the first run, nor a run's
+/// work, nor the reading again after it, so an answer may still come too late.
+const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
 
 /// How many interactions' outcomes one session keeps (ADR-0121). A retry of
 /// an interaction older than this many later ones runs again: the bound's
@@ -2711,7 +2718,35 @@ impl Server {
     /// host keeps nothing. The command is held to it in its own transaction
     /// ([`Server::still_payers`]); given to another in between, it is run
     /// again as theirs.
+    ///
+    /// **One that is paid and settles nothing is named in the log** (ADR-0457), for whoever
+    /// runs the deployment to look at: by its id alone, and with what the host knows. It
+    /// does not know that the payment is to be given back. The one that placed an order is
+    /// answered as one that no order awaits, where its word is sent again after what the
+    /// host kept of the first was let go.
     fn settle_payment(&self, settled: &payments::Settled) -> Result<String, String> {
+        let answered = self.settled_by_the_program(settled);
+        let of_it = match &answered {
+            Ok((true, _)) => None,
+            _ if settled.status != "succeeded" => None,
+            Ok((false, _)) => {
+                Some("no order awaits it now: it is to give back, unless it placed one before")
+            }
+            Err(_) => Some("nothing is known to be kept of it: its provider is to say so again"),
+        };
+        if let Some(of_it) = of_it {
+            let payment = &settled.intent;
+            production::say(&format!("the payment {payment} is paid, and {of_it}"));
+        }
+        answered.map(|(_, said)| said)
+    }
+
+    /// What the program did with a payment: whether it committed, and what is answered to
+    /// the provider.
+    fn settled_by_the_program(
+        &self,
+        settled: &payments::Settled,
+    ) -> Result<(bool, String), String> {
         let component_id = self
             .contracts
             .iter()
@@ -2754,15 +2789,15 @@ impl Server {
                 _ => break answered,
             }
         };
+        let (payment, status) = (&settled.intent, &settled.status);
         match (answered.committed, answered.why) {
-            (true, _) => Ok(format!("{} is {}: settled", settled.intent, settled.status)),
+            (true, _) => Ok((true, format!("{payment} is {status}: settled"))),
             (false, Some(why)) => Err(why),
-            (false, None) => Ok(format!(
-                "{} is {}: the program answered {}",
-                settled.intent,
-                settled.status,
-                answered.result.unwrap_or_default()
-            )),
+            (false, None) => {
+                let answer = answered.result.unwrap_or_default();
+                let said = format!("{payment} is {status}: the program answered {answer}");
+                Ok((false, said))
+            }
         }
     }
 
@@ -2995,9 +3030,8 @@ impl Server {
 
     /// **An identity's lifecycle, answered** (ADR-0440), and **run again
     /// where the database could not serialize it** (NEXT after L3, item 3):
-    /// no client sends it again, as a browser's client does a refused press,
-    /// and the proof it runs under ends with the sign-in's request, so a
-    /// lifecycle that met the account's own write on another device (a
+    /// no reader presses it again, as they do a refused command, and the
+    /// proof it runs under ends with the sign-in's request, so a lifecycle that met the account's own write on another device (a
     /// serialization failure, SQLSTATE 40001) left the guest's rows where
     /// nothing would read them again. Run again in a transaction of its own
     /// while its proof holds, under the same interaction, whose record
@@ -3756,7 +3790,10 @@ impl Server {
             };
             let mut staging = self.data.begin_for(session, self.work_of(component_id));
             if let Some(actor) = &actor {
-                staging.authorize(actor)?;
+                // Met a conflict here, it has read and written nothing yet.
+                staging.authorize(actor).inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
             }
             // Whose payments it is for, held first (ADR-0453): the one it
             // settles, or those of the guest it signs in.
@@ -3849,8 +3886,8 @@ impl Server {
             let out = match self.run(component_id, session, &host, &tables, args) {
                 Ok(out) => out,
                 // A statement the database could not serialize failed it:
-                // said, for the one caller that runs it again (NEXT after
-                // L3, item 3).
+                // said, for the callers that run it again
+                // (`command_serialized`, `identity_answer`).
                 Err(why) => {
                     data::note_conflicted(component_id, staging.conflicted());
                     return Err(why);
@@ -3858,7 +3895,10 @@ impl Server {
             };
             let result = out.first().map(answer_json);
             if let [Val::Result(Err(_))] = out.as_slice() {
-                staging.revalidate()?;
+                // A declared error commits nothing, so neither does this.
+                staging.revalidate().inspect_err(|_| {
+                    data::note_conflicted(component_id, staging.conflicted());
+                })?;
                 if let Some(actor) = actor.as_ref().filter(|actor| actor.is_local()) {
                     actor.ensure_local_current()?;
                 }
@@ -4905,6 +4945,8 @@ impl Server {
                     "interaction `{id}` was first sent with other arguments"
                 ));
             }
+            // Kept by another host, perhaps, which this one has not heard.
+            self.refresh_recorded(session);
             return if self.invoked_by_platform(component_id) {
                 Answered::from_kept(&answer)
             } else {
@@ -4950,19 +4992,90 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_recorded_for(
-                    component_id,
-                    session,
-                    &args,
-                    Some(id),
-                    Some((&key, &sent)),
-                    None,
-                ))
-                .map(|answer| answer.kept())
-                .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
+                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
+                    .map(|answer| answer.kept())
+                    .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
+    }
+
+    /// **A press's command, run again where the database could not serialize
+    /// it** (ADR-0397, amended 2026-12-27), at most as many times as the data
+    /// layer runs a transaction of its own. Each run is under the one
+    /// interaction, whose outcome stays reserved until the last ends, so the
+    /// same press sent again meanwhile waits for it. Only a run known to have
+    /// kept nothing is noted as a conflict: one that may have committed is
+    /// answered as it ended. An identity's lifecycle is run again by its own
+    /// caller (`Server::identity_answer`), which reads the note.
+    ///
+    /// **A run that waited too long for its session's lock is run again too**:
+    /// the lock's holder may be the same press on another host. Its waits and
+    /// the next runs' end within [`LOCKS_WITHIN`] of the first, together.
+    ///
+    /// **Once a run has conflicted, the interaction's record is asked after
+    /// each that did not commit**: the same press may have reached another
+    /// host, and committed there between two runs. The next run then reads
+    /// that commit's rows, and would answer a press that committed with a
+    /// declared error. Asked after the run and not only before it: a run waits
+    /// for its session's lock, and the other host commits while it does.
+    fn command_serialized(
+        &self,
+        component_id: &str,
+        session: &str,
+        args: &[Val],
+        id: &str,
+        record: (&str, &str),
+    ) -> Result<CommandOutcome, String> {
+        let mut attempt = 1;
+        let lifecycle = self.identity_lifecycle(component_id);
+        let until = std::time::Instant::now() + LOCKS_WITHIN;
+        loop {
+            // Whatever another command left noted is not this run's.
+            data::take_conflicted(component_id);
+            let run = data::with_locks_until((!lifecycle).then_some(until), || {
+                self.command_recorded_for(component_id, session, args, Some(id), Some(record), None)
+            });
+            if lifecycle || matches!(&run, Ok(CommandOutcome::Answered(answer)) if answer.committed)
+            {
+                return run;
+            }
+            let conflicted = data::take_conflicted(component_id);
+            if attempt == 1 && !conflicted {
+                return run;
+            }
+            if let Some(recorded) = self.recorded_elsewhere(record) {
+                self.refresh_recorded(session);
+                let _ = identity::take_refusal();
+                return Ok(recorded);
+            }
+            let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
+            if !conflicted || last {
+                return run;
+            }
+            production::say(&format!(
+                "command {component_id} met another's work and kept nothing (attempt {attempt} of {}); \
+                 running it again",
+                pw_table_postgres::ATTEMPTS
+            ));
+            // What a predicate said in a run that kept nothing goes with it.
+            let _ = identity::take_refusal();
+            attempt += 1;
+        }
+    }
+
+    /// **What the interaction's record answers**, where one holds it for this
+    /// very request; unknown where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
+        let decoded = match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
+            Ok(_) => return None,
+            Err(why) => Err(why),
+        };
+        Some(match decoded {
+            Ok(answer) => CommandOutcome::Answered(answer),
+            Err(why) => CommandOutcome::Uncertain(why),
+        })
     }
 
     fn receipt_keys(
@@ -5688,6 +5801,15 @@ impl Server {
                 return false;
             }
         };
+        self.take_in(tail, &heard);
+        self.tell_waiting();
+        heard.more
+    }
+
+    /// **What the tail read, dropped from what this host keeps**, and its
+    /// telling left to whoever tells next ([`Server::tell_waiting`]): the
+    /// cursor moved past each commit once that is done.
+    fn take_in(&self, tail: &hosts::Tail, heard: &hosts::Heard) {
         if heard.missed {
             let documents: Vec<Doc> = self
                 .pending
@@ -5714,8 +5836,28 @@ impl Server {
             tail.passed(*last);
         }
         tail.passed(heard.through);
-        self.tell_waiting();
-        heard.more
+    }
+
+    /// **This host's reads made as late as a record it answers from**
+    /// (ADR-0397, amended 2026-12-27): the commit may be another host's, and
+    /// a page drops what it showed of its press once it is answered. What
+    /// other hosts committed is taken in now, not when the tail next wakes,
+    /// and the session's documents are read again and sent what changed, as
+    /// where a commit finds a record. Its caller does not hold the session's
+    /// one change at a time. A layer in memory has no other host.
+    fn refresh_recorded(&self, session: &str) {
+        let Some(tail) = self.data.tail() else {
+            return;
+        };
+        // Not read, the answer stands as it is: the tail reads them later.
+        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {
+            production::log("the other hosts' commits were not read", &why);
+        }
+        let session_lock = self.one_at_a_time(session);
+        let _one = session_lock
+            .lock()
+            .expect("one change of a session at a time");
+        self.refresh_uncertain_browser(session, &[], &[]);
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,
@@ -8305,7 +8447,13 @@ impl Server {
     /// Does `page` speculate on the session's cart? Read from its manifest:
     /// a binding of `store.page.Cart` keyed by `current_session()`, the one
     /// key this server computes, as it computes an event's (ADR-0104).
+    /// None where the layer keeps no such entry (ADR-0457): a cart that the
+    /// program keeps in tables of its own is sent as any other value is, and
+    /// not as this one, whose version no commit's answer then named.
     fn speculates_on_cart(&self, page: &str) -> Option<String> {
+        if !self.session_entry() {
+            return None;
+        }
         self.speculations.get(page)?["bindings"]
             .as_array()?
             .iter()
@@ -10848,6 +10996,8 @@ fn val_to_value(v: &Val) -> Value {
             }
         }
         Val::Tuple(items) => Value::List(items.iter().map(val_to_value).collect()),
+        Val::Float64(f) => Value::Float(*f),
+        Val::Float32(f) => Value::Float(f64::from(*f)),
         other => Value::Text(format!("{other:?}")),
     }
 }
@@ -11063,6 +11213,8 @@ fn val_to_json(v: &Val) -> serde_json::Value {
         Val::Variant(name, payload) => case_json(name, payload.as_deref()),
         Val::Enum(name) => case_json(name, None),
         Val::Tuple(items) => serde_json::Value::Array(items.iter().map(val_to_json).collect()),
+        Val::Float64(f) => pw_render::float_json(*f),
+        Val::Float32(f) => pw_render::float_json(f64::from(*f)),
         other => serde_json::json!(format!("{other:?}")),
     }
 }
@@ -11369,18 +11521,19 @@ fn main() {
     // The layer over it, where the program declares tables (data-path's
     // seam takes the layer); a program that declares none is served as
     // before, the database unused.
-    let tables_layer = match &tables {
-        Some(database) => {
-            match tables_pg::TablesPg::for_build(std::path::Path::new(&build), database) {
-                Ok(layer) => layer.map(|layer| Arc::new(layer) as Arc<dyn data::DataLayer>),
-                Err(e) => {
-                    eprintln!("pw dev server: {e}");
-                    std::process::exit(1);
-                }
-            }
-        }
-        None => None,
-    };
+    // What the deployment's tables hold first (ADR-0456), in either.
+    let tables_layer = first_rows::FirstRows::from_env()
+        .and_then(|first| {
+            first_rows::layer(
+                std::path::Path::new(&build),
+                tables.as_ref(),
+                first.as_ref(),
+            )
+        })
+        .unwrap_or_else(|e| {
+            eprintln!("pw dev server: {e}");
+            std::process::exit(1);
+        });
     let server =
         match Server::from_build_served(dist.into(), build.into(), feed, store, tables_layer) {
             Ok(mut s) => {
@@ -12654,7 +12807,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             };
             match ahead.and_then(|ms| u64::try_from(ms).ok()) {
                 Some(ms) => {
-                    server.query_clock.0.advance(ms);
+                    server.query_clock.0.leap(ms);
                     server.timers.changed.notify_all();
                     let now = serde_json::json!({ "now": server.now() });
                     respond_json(&mut stream, 200, &session, fresh, &now.to_string());
@@ -12667,6 +12820,17 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     "{\"error\":\"`at` (an instant not passed) or `advance` (milliseconds not below 0)\"}",
                 ),
             }
+        }
+        // **Whose the session is** (ADR-0457): the id an operator's command names a
+        // reader by, which a test of one has no other way to know.
+        ("GET", "/bench/reader") => {
+            let reader = server.identity.principals().with_reader(
+                &session,
+                request_reader.as_ref().expect("browser admission"),
+                || server.owner(&session),
+            );
+            let said = serde_json::json!({ "reader": reader }).to_string();
+            respond_json(&mut stream, 200, &session, fresh, &said)
         }
         ("POST", "/bench/order") => {
             let status = query
@@ -13672,8 +13836,9 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
         }
         ("GET", "/stream") => stream_frames(server, &mut stream, &session, fresh, query),
         // Store 47's page, for E7's measurements. The root is the page that
-        // declares it, the store list (ADR-0192).
-        ("GET", "/StorePage.html") => {
+        // declares it, the store list (ADR-0192). Where the data layer names no such
+        // page, as a program's own tables name none (ADR-0457), it is no address.
+        ("GET", "/StorePage.html") if !server.store_page().is_empty() => {
             // The large-menu case, for E7 gate item 10. A query parameter
             // rather than a second route: the same page, the same renderer,
             // the same runtime — only more items, which is what makes the
@@ -15215,11 +15380,20 @@ fn handler_table(templates: &[Template]) -> BTreeMap<String, String> {
                 continue;
             };
             if let pw_render::ir::Part::Event {
-                handler, captures, ..
+                handler,
+                captures,
+                fixed,
+                ..
             } = p
                 && !handler.is_empty()
             {
-                out.insert(handler.clone(), captures.join(","));
+                // One the source fixes is captured too (ADR-0482).
+                let all: Vec<&str> = captures
+                    .iter()
+                    .chain(fixed.keys())
+                    .map(String::as_str)
+                    .collect();
+                out.insert(handler.clone(), all.join(","));
             }
             // Every region, as `find_part` walks them. Until 2026-10-03 this
             // named the three block kinds, so a handler in a stream's arm was
@@ -18292,6 +18466,37 @@ public query Store(",
     }
 
     #[test]
+    fn a_float_is_a_number() {
+        // To a page, whose handler computes with what it captured, and to a browser. Either was
+        // the text `Float64(2.5)` (ADR-0133, amended 2027-01-01).
+        for (v, value, json) in [
+            (Val::Float64(2.5), 2.5, serde_json::json!(2.5)),
+            (Val::Float64(2.0), 2.0, serde_json::json!(2.0)),
+            (
+                Val::Float64(f64::INFINITY),
+                f64::INFINITY,
+                serde_json::json!("Infinity"),
+            ),
+            (Val::Float32(0.5), 0.5, serde_json::json!(0.5)),
+        ] {
+            assert_eq!(val_to_value(&v), Value::Float(value));
+            assert_eq!(val_to_json(&v), json);
+            let some = Val::Option(Some(Box::new(v)));
+            assert_eq!(
+                val_to_value(&some),
+                Value::Variant {
+                    case: "some".into(),
+                    payload: Some(Box::new(Value::Float(value)))
+                }
+            );
+            assert_eq!(
+                val_to_json(&some),
+                serde_json::json!({ "$case": "some", "value": json })
+            );
+        }
+    }
+
+    #[test]
     fn the_menu_is_no_session_s_list() {
         // A shared list is one fragment for every reader, patched once for
         // all of them (E7-P); a session's lists are the private ones.
@@ -20639,6 +20844,11 @@ public query Store(",
     mod production_host;
     // ADR-0454: an operator's commands, asked for at the host's socket.
     mod operators;
+    // ADR-0456: what a deployment's tables hold before anyone has written.
+    mod feed_tables;
+    // ADR-0457: the store over its own tables.
+    mod first_rows;
+    mod store_tables;
     // ADR-0455: what a test makes one operation meet.
     mod operation_faults;
     // ADR-0389, amended 2026-11-02: overlapping admissions of one session.
@@ -21272,6 +21482,32 @@ public query Store(",
         assert!(!handlers(&lazy).is_empty(), "{lazy}");
         assert_eq!(handlers(&lazy), handlers(&warm));
         assert_eq!(lazy.lines().count() + 1, warm.lines().count());
+    }
+
+    /// What the source fixes for a handler is captured as what its page gives is
+    /// (ADR-0482): the decision holds the handler to both.
+    #[test]
+    fn the_handler_table_names_what_the_source_fixes() {
+        let event = |handler: &str, captures: &[&str], fixed: serde_json::Value| {
+            serde_json::json!({ "chunk": "dynamic", "value": {
+                "part": "event", "id": 0, "owner": 0, "event": "press", "handler": handler,
+                "name": "", "captures": captures, "fixed": fixed,
+            } })
+        };
+        let template: Template = serde_json::from_value(serde_json::json!({
+            "path": "t.P", "name": "P", "params": [], "schema": "",
+            "chunks": [
+                event("h1", &["id"], serde_json::json!({ "label": "Add", "step": 3 })),
+                event("h2", &[], serde_json::json!({ "step": 3 })),
+                event("h3", &["id"], serde_json::json!({})),
+            ],
+        }))
+        .expect("a template");
+        let of = |h: &str| handler_table(std::slice::from_ref(&template))[h].clone();
+        assert_eq!(
+            [of("h1"), of("h2"), of("h3")],
+            ["id,label,step", "step", "id"]
+        );
     }
 
     /// **A development build names its files as they are** (ADR-0399):

@@ -1,0 +1,12 @@
+// Which address each reader chose, and how many they ever added, so that none takes the id
+// of one removed. It is not among `Choices`, which a checkout writes and an estimate does
+// not read.
+module ChosenAddresses
+import capability.{ UserId }
+
+type ChosenAddress = ChosenAddress { owner: UserId, address: Option<String>, added: Int }
+
+table ChosenAddresses
+    row   ChosenAddress
+    key   owner
+    owned by owner

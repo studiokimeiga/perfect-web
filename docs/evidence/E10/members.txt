@@ -1,27 +1,29 @@
 ADR-0048 - a read names a member its value's type has
 
 produced by: just e10-members
-commit: 6734ea7e5adedb90115a02c8db1d11e7d31fc860
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44017699885 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 9d7a6f3d5ca4c5830c155a6a65b6420e067697cb
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
-== the member tests (compiler/pw-core/tests/members.rs)
+== the member tests (compiler/pw-core/tests/members.rs, a_member_is_called.rs, captured_members.rs, speculated_rows.rs)
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.22s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.66s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.81s
 
 == what must stay clean: errors reported
 
-accepted corpus: 52 programs, 43 with no error, 9 refused exactly as listed (examples/accepted/build-refusals.json: 9 entries)
+accepted corpus: 55 programs, 51 with no error, 4 refused exactly as listed (examples/accepted/build-refusals.json: 4 entries)
 store: 0
 kiokun: 0
 
 == what the audit decided (member relations, the accepted corpus)
 
-  Member      agree                            172
+  Member      agree                            173
 
 == mutation controls (scripts/member_mutations.py)
 
-baseline: 13 passed, 0 failed
+baseline: 37 passed, 0 failed
 no member relation is recorded: KILLED (7 of 13 tests fail)
 every known type has every member: KILLED (6 of 13 tests fail)
 a declaration taking the type is not a member: KILLED (3 of 13 tests fail)
@@ -32,7 +34,41 @@ an opaque type's value is refused in its own module: KILLED (3 of 13 tests fail)
 an opaque type's value has no type: KILLED (2 of 13 tests fail)
 an optional's contents are an ordinary missing member: KILLED (2 of 13 tests fail)
 one defect is reported by every rule that reaches it: KILLED (1 of 13 tests fail)
-10 of 10 mutants killed
+a command read as a member is no call to it: KILLED (1 of 19 tests fail)
+a field with a command's name is the command: KILLED (9 of 13 tests fail)
+the `v.f` of `v.f()` is one more: KILLED (2 of 19 tests fail)
+a host runs a materialization that a part reads as a member: KILLED (2 of 19 tests fail)
+a query that requires is read as a member unasked: KILLED (1 of 19 tests fail)
+an element is changed by a member unseen: KILLED (1 of 19 tests fail)
+one change of an element is told twice: KILLED (1 of 19 tests fail)
+a loop is keyed on a function of its row: KILLED (1 of 19 tests fail)
+a contract imports no member: KILLED (1 of 19 tests fail)
+nothing is computed for a handler: KILLED (1 of 19 tests fail)
+a refusal of what a handler is given is not told: KILLED (1 of 19 tests fail)
+a row's handler is given no member: KILLED (2 of 25 tests fail)
+an arm's handler is given no member: KILLED (2 of 25 tests fail)
+what a handler is given may perform an effect: KILLED (1 of 25 tests fail)
+one that the page shows is computed again: KILLED (1 of 25 tests fail)
+one that a row shows is computed again: KILLED (1 of 25 tests fail)
+one that an attribute reads is computed again: KILLED (1 of 25 tests fail)
+a value's member is looked for where it is written alone: KILLED (2 of 25 tests fail)
+a view forgets that it is given one: KILLED (3 of 25 tests fail)
+a view in a view forgets it: KILLED (2 of 25 tests fail)
+what a view's text computes forgets it: KILLED (1 of 25 tests fail)
+what a view's attribute computes forgets it: KILLED (1 of 25 tests fail)
+what a view's block decides by forgets it: KILLED (1 of 25 tests fail)
+the browser is asked to compute with one: KILLED (1 of 25 tests fail)
+a row the browser computes is asked for one: KILLED (1 of 25 tests fail)
+a field of one is no part of it: KILLED (1 of 25 tests fail)
+a view that contains itself is given none: KILLED (1 of 25 tests fail)
+a capture is read where its handler begins: KILLED (1 of 19 tests fail)
+the browser gives a row's view nothing computed: KILLED (1 of 37 tests fail)
+an arm's member that a view is given passes: KILLED (1 of 37 tests fail)
+the browser gives a handler nothing computed: KILLED (1 of 37 tests fail)
+the browser gives a view's attribute nothing computed: KILLED (1 of 37 tests fail)
+the browser gives a view's text nothing computed: KILLED (1 of 37 tests fail)
+the browser computes one value for each reader: KILLED (1 of 37 tests fail)
+44 of 44 mutants killed
 memory bound: no process was stopped
 
 NOT CLAIMED here: an opaque value built or read inside a component. It

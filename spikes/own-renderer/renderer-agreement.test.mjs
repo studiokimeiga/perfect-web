@@ -68,17 +68,27 @@ function fromTheServer(requests) {
   return lines;
 }
 
-/** A value as JSON, each integer exact: the form the server's reader is given. */
+/** A value as JSON, each integer exact, and the text of a `Float` that JSON has no number for:
+ * the form the server's reader is given. */
 function wire(v) {
-  if (typeof v === "bigint") return v.toString();
-  if (v === null || v === undefined) return "null";
   if (Array.isArray(v)) return `[${v.map(wire).join(",")}]`;
-  if (typeof v === "object") {
-    return `{${Object.entries(v)
-      .map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(v);
+  return v !== null && typeof v === "object" ? wireRecord(v) : wireOne(v);
+}
+
+function wireRecord(v) {
+  const fields = Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${wire(x)}`);
+  return `{${fields.join(",")}}`;
+}
+
+/** A value with none in it: nothing at all is `null`. */
+function wireOne(v) {
+  const isNumber = ["number", "bigint"].includes(typeof v);
+  return isNumber ? wireNumber(v) : JSON.stringify(v ?? null);
+}
+
+function wireNumber(v) {
+  const text = String(v);
+  return typeof v === "bigint" || Number.isFinite(v) ? text : JSON.stringify(text);
 }
 
 /** The same request of the browser's renderer. */
@@ -172,7 +182,7 @@ const NASTY = [
 
 const SCALARS = [
   ...NASTY, 0, 1, -1, 7, 2 ** 31, 2 ** 53, -(2 ** 53), 2 ** 53 + 2, 2 ** 63, 9007199254740993n, -9007199254740993n, 0n, 12n,
-  1.5, -0.25, Number.NaN, Number.POSITIVE_INFINITY, true, false, null,
+  1.5, -0.25, 1e-6, 1e-7, 1e21, Number.NaN, Number.POSITIVE_INFINITY, true, false, null,
 ];
 
 const FIELDS = ["id", "name", "note", "on", "r", "n", "deep.er", "ключ", "😀k", "k", "𐐀k", "__proto__x", "constructor"];
@@ -254,6 +264,27 @@ function generated(seed) {
     return out;
   }
 
+  /** What the source fixes for a handler, which is in the document beside it (ADR-0482). */
+  function sourceFixes() {
+    return r.chance(0.3) ? { fixed: { kept_by: r.pick([0, -3, true, false, "", 'a "b" <c>\\\n\u0001é😀']) } } : {};
+  }
+
+  /** What a handler captures of the page, under another name where its view renames it. */
+  function capturing(values) {
+    const captures = Array.from({ length: r.int(3) }, () => choose("any", values));
+    if (!captures.length || !r.chance(0.3)) return { captures };
+    return { captures, renames: { [captures[0].split(".")[0]]: r.pick(Object.keys(values)) ?? "x" } };
+  }
+
+  /** The handlers of one element. */
+  function handlers(values, owner) {
+    const run = [];
+    for (let i = r.int(3); i >= 0; i--) {
+      run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", ...capturing(values), ...sourceFixes() } });
+    }
+    return run;
+  }
+
   function dynamic(values, depth, others) {
     const roll = depth <= 0 ? r.int(6) : r.int(14);
     const owner = r.int(4);
@@ -272,17 +303,8 @@ function generated(seed) {
         }
         return [{ chunk: "dynamic", value: { part: "interpolated_attribute", id: id(), owner, name: "href", segments, context: r.pick(["url", "url", "attribute", "attribute", "style", "text"]) } }];
       }
-      case 5: {
-        const run = [];
-        for (let i = r.int(3); i >= 0; i--) {
-          const captures = [];
-          for (let j = r.int(3); j > 0; j--) captures.push(choose("any", values));
-          const renames = {};
-          if (captures.length && r.chance(0.3)) renames[captures[0].split(".")[0]] = r.pick(Object.keys(values)) ?? "x";
-          run.push({ chunk: "dynamic", value: { part: "event", id: id(), owner, event: "press", handler: "h", name: "n", captures, ...(Object.keys(renames).length ? { renames } : {}) } });
-        }
-        return run;
-      }
+      case 5:
+        return handlers(values, owner);
       case 6:
       case 7:
         return [{ chunk: "dynamic", value: { part: "conditional", id: id(), value: choose("any", values), then: chunks(values, depth - 1, others), otherwise: chunks(values, depth - 1, others) } }];
@@ -558,6 +580,22 @@ test("the two renderers agree over generated templates of every part and context
   assert.ok(refused < answered * 0.7, `${refused} of ${answered} refused`);
 });
 
+/** How many rows of `first` the same rows of `second` are, where the block shows their list
+ * once: one inside another's row is shown by each. */
+function rowsKept(first, second) {
+  const shown = new Map();
+  for (const list of first.lists) shown.set(list.part, (shown.get(list.part) ?? 0) + 1);
+  let kept = 0;
+  first.lists.forEach((list, i) => {
+    if (shown.get(list.part) !== 1) return;
+    list.rows.forEach((row, k) => {
+      assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
+      kept += 1;
+    });
+  });
+  return kept;
+}
+
 /** A block as a page that talks to no server keeps it, as its text. */
 function textOfKept(block) {
   return block.lists.reduce((text, list, i) => text + list.rows.map((row) => row.text).join("") + block.strs[i + 1], block.strs[0]);
@@ -586,10 +624,7 @@ test("a block kept in pieces is the text the renderer writes, the second time to
     rendered += 1;
     const second = device.block(request.part, device.env(values()), templates);
     assert.equal(numbered(textOfKept(second)), numbered(whole), wire(request));
-    first.lists.forEach((list, i) => list.rows.forEach((row, k) => {
-      assert.equal(row, second.lists[i].rows[k], "a row nothing changed is the row kept");
-      again += 1;
-    }));
+    again += rowsKept(first, second);
   }
   assert.ok(rendered > 500, `rendered ${rendered}`);
   assert.ok(again > 50, `kept ${again} rows`);
@@ -741,6 +776,7 @@ function uncaptured(part) {
       if (c.chunk !== "dynamic" || c.value.part !== "event") continue;
       c.value.captures = [];
       delete c.value.renames;
+      delete c.value.fixed;
     }
   }
   return copy;
@@ -797,7 +833,7 @@ function holesAgree(row, at) {
       }
     }
   });
-  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0));
+  const captures = parts.some((q) => Array.isArray(q) && q.some((v) => v.captures?.length > 0 || v.fixed));
   assert.equal(row.capturing, captures, `whether its handlers capture: ${at}`);
   return parts.length;
 }
@@ -1508,6 +1544,35 @@ test("an address agrees on every code point inside and around a scheme", () => {
   assert.equal(agree(requests).refused, 0);
 });
 
+test("a decimal is written as JavaScript writes it, shown and captured (ADR-0195)", () => {
+  const r = random(1221);
+  const bits = new DataView(new ArrayBuffer(8));
+  const any = () => {
+    bits.setUint32(0, r.int(2 ** 32));
+    bits.setUint32(4, r.int(2 ** 32));
+    return bits.getFloat64(0);
+  };
+  const decimals = [
+    0, -0, 0.1 + 0.2, 1 / 3, 5e-324, 2.2250738585072014e-308, Number.MAX_VALUE, 2 ** 53 - 1, 2 ** 53, 2 ** 63,
+    Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY,
+  ];
+  // Each power of ten, and what is beside it: where an exponent begins, at 1e21 and 1e-7.
+  for (let e = -30; e <= 30; e++) {
+    const x = Number(`1e${e}`);
+    for (const near of [x, x * (1 + Number.EPSILON), x * (1 - Number.EPSILON / 2), x * 1.25, x * 123]) decimals.push(near, -near);
+  }
+  // Each power of two, where the numbers under it lie closer than those over it.
+  for (let e = -1074; e <= 1023; e++) decimals.push(2 ** e, -(2 ** e));
+  for (let i = 0; i < 20_000; i++) decimals.push(any(), r.int(10 ** 9) / 10 ** r.int(12));
+  const [text, , , , , , , , event] = PARTS;
+  const requests = decimals.flatMap((v) => [text, event].map((part) => ["render_part", { part, values: { v } }]));
+  const { refused } = agree(requests);
+  // A whole one from 2^53 to 2^63 is refused, captured: an `Int` there is another number.
+  const whole = decimals.filter((v) => Number.isInteger(v) && Math.abs(v) > 2 ** 53 && Math.abs(v) < 2 ** 63);
+  assert.ok(whole.length > 40);
+  assert.equal(refused, whole.length);
+});
+
 test("keys sort as the server's do, by code point", () => {
   const event = { part: "event", id: 1, owner: 0, event: "press", handler: "h", captures: ["v"] };
   const requests = [["captures_value", { parts: [event], values: { v: { a: 1, "": 2, "𐐀": 3, "é": 4, Z: 5, "": 6 } } }]];
@@ -1702,7 +1767,11 @@ test("the renderer is small", async () => {
   const sent = await sentOf(runtime.replace(ELEMENT_LINES, ""));
   assert.ok(sent < 6.5 * 1024, `the renderer is ${sent} bytes as sent, and was 77 KB as WebAssembly`);
   // And a row its own anchor, its key written after its element's name: 146
-  // bytes when it came.
-  const anchored = (await sentOf(runtime)) - sent;
-  assert.ok(anchored > 0 && anchored < 200, `a row its own anchor is ${anchored} bytes of the renderer`);
+  // bytes when it came. What it adds depends on what it is compressed beside:
+  // 188 became 205 when the second way to read a path went (ADR-0217), and
+  // the renderer with it 6,787 from 6,829. So the whole is held too.
+  const whole = await sentOf(runtime);
+  const anchored = whole - sent;
+  assert.ok(anchored > 0 && anchored < 220, `a row its own anchor is ${anchored} bytes of the renderer`);
+  assert.ok(whole < 6.7 * 1024, `the renderer with it is ${whole} bytes as sent`);
 });

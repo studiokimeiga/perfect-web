@@ -378,8 +378,13 @@ fn guarded_query<'a>(
     written: &str,
 ) -> Option<(DefId, &'a Decl)> {
     let def = crate::page_values::resolve_term(ws, unit, written)?;
+    Some((def, guarded(hirs, def)?))
+}
+
+/// The declaration `def`, where it is a query that requires a predicate.
+fn guarded<'a>(hirs: &[&'a Hir], def: DefId) -> Option<&'a Decl> {
     let decl = hirs.get(def.unit)?.decl(crate::hir::DeclId(def.decl));
-    (decl.kind == DeclKind::Query && decl.policy("requires").is_some()).then_some((def, decl))
+    (decl.kind == DeclKind::Query && decl.policy("requires").is_some()).then_some(decl)
 }
 
 /// What a guarded query requires, as written.
@@ -527,9 +532,16 @@ const BOUND_BY_A_PAGE: &str = "A query that `requires` a predicate is the host's
 /// view or a layout writes and the host reads as a request of its own: a
 /// call, a name used as a value, and a binding in any other declaration. A
 /// name a body binds itself is that body's own (ADR-0063).
-pub fn read_unasked(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnostic> {
+///
+/// Read as a member it is called too: `{shop.staff}` ran `staff` for whoever asked for the
+/// page, until 2026-12-31.
+pub(crate) fn read_unasked(
+    hirs: &[&Hir],
+    unit: usize,
+    ws: &Workspace,
+    inference: &crate::effects::Inference<'_>,
+) -> Vec<Diagnostic> {
     use crate::hir::Expr;
-    let code = crate::codes::REQUIRED_QUERY_BOUND_BY_A_PAGE;
     let Some(hir) = hirs.get(unit) else {
         return Vec::new();
     };
@@ -554,12 +566,33 @@ pub fn read_unasked(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnosti
         );
         // Built where a guarded query is named, for the names a body binds.
         let mut lexical: Option<Option<crate::lexical::Lexical>> = None;
+        let members = inference.members_run(unit, body);
         for e in body.walk() {
-            let (written, named) = match body.expr(e) {
-                Expr::Name(_) | Expr::Field { .. } => (crate::infer::path_of(body, e), true),
-                Expr::Keyword {
-                    keyword, modifiers, ..
-                } if keyword == "query" && !binds => match modifiers.first() {
+            let (written, named) = match (members.get(&e), body.expr(e)) {
+                (Some((name, Some(def))), at) => {
+                    let how = match at {
+                        Expr::Call { .. } => "calls",
+                        _ => "names",
+                    };
+                    if let Some(query) = guarded(hirs, *def) {
+                        out.push(told(
+                            hirs,
+                            decl,
+                            how,
+                            name,
+                            (*def, query),
+                            body.expr_span(e),
+                        ));
+                    }
+                    continue;
+                }
+                (_, Expr::Name(_) | Expr::Field { .. }) => (crate::infer::path_of(body, e), true),
+                (
+                    _,
+                    Expr::Keyword {
+                        keyword, modifiers, ..
+                    },
+                ) if keyword == "query" && !binds => match modifiers.first() {
                     Some(query) => (query.clone(), false),
                     None => continue,
                 },
@@ -586,39 +619,59 @@ pub fn read_unasked(hirs: &[&Hir], unit: usize, ws: &Workspace) -> Vec<Diagnosti
                     if called { "calls" } else { "names" }
                 }
             };
-            out.push(Diagnostic {
-                code: code.id,
-                invariant: code.invariant,
-                reason: "required_query_bound_by_a_page",
-                detector: Detector::DeclarationRule,
-                severity: Severity::Error,
-                message: format!(
-                    "`{}` {how} `{written}`, which requires {}: its body would run inside `{}` \
-                     unasked, and the host asks its reader only where a page binds it",
-                    decl.name,
-                    required(query),
-                    decl.name
-                ),
-                primary_span: body.expr_span(e),
-                related: vec![Related::in_unit(
-                    def.unit,
-                    hirs[def.unit].decl_span(crate::hir::DeclId(def.decl)),
-                    format!("`{}` requires its predicate here", query.name),
-                )],
-                explanation: Some(BOUND_BY_A_PAGE.to_string()),
-                repairs: vec![Repair {
-                    description: format!(
-                        "bind it in a page, `let x = query {written}(..)`, where its reader is \
-                         asked; or move what `{}` shares with it into a `fn` that reads what \
-                         its reader may",
-                        decl.name
-                    ),
-                    replacement: None,
-                }],
-            });
+            out.push(told(
+                hirs,
+                decl,
+                how,
+                &written,
+                (def, query),
+                body.expr_span(e),
+            ));
         }
     }
     out
+}
+
+/// What [`read_unasked`] says of `query`, which `by` calls, names or binds as `written`.
+fn told(
+    hirs: &[&Hir],
+    by: &Decl,
+    how: &str,
+    written: &str,
+    (def, query): (DefId, &Decl),
+    at: crate::hir::Span,
+) -> Diagnostic {
+    let code = crate::codes::REQUIRED_QUERY_BOUND_BY_A_PAGE;
+    Diagnostic {
+        code: code.id,
+        invariant: code.invariant,
+        reason: "required_query_bound_by_a_page",
+        detector: Detector::DeclarationRule,
+        severity: Severity::Error,
+        message: format!(
+            "`{}` {how} `{written}`, which requires {}: its body would run inside `{}` \
+             unasked, and the host asks its reader only where a page binds it",
+            by.name,
+            required(query),
+            by.name
+        ),
+        primary_span: at,
+        related: vec![Related::in_unit(
+            def.unit,
+            hirs[def.unit].decl_span(crate::hir::DeclId(def.decl)),
+            format!("`{}` requires its predicate here", query.name),
+        )],
+        explanation: Some(BOUND_BY_A_PAGE.to_string()),
+        repairs: vec![Repair {
+            description: format!(
+                "bind it in a page, `let x = query {written}(..)`, where its reader is \
+                 asked; or move what `{}` shares with it into a `fn` that reads what \
+                 its reader may",
+                by.name
+            ),
+            replacement: None,
+        }],
+    }
 }
 
 /// **The words each predicate the program declares is told in**, by name,

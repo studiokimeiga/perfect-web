@@ -98,9 +98,22 @@ import 'just/production-host.just'
 import 'just/author-tests.just'
 import 'just/sign-in-oidc.just'
 import 'just/payer-rows.just'
+import 'just/habits.just'
+import 'just/attribute-names.just'
+import 'just/markup-place.just'
 import 'just/guests-work.just'
+import 'just/every-clause.just'
+import 'just/clauses-read-by-nothing.just'
+import 'just/shared-fragment.just'
+import 'just/fixed-props.just'
 import 'just/operator.just'
 import 'just/operation-faults.just'
+import 'just/type-owners.just'
+import 'just/feed-tables.just'
+import 'just/store-tables.just'
+import 'just/project-file.just'
+import 'just/language-server.just'
+import 'just/new-app.just'
 
 default:
     @just --list
@@ -135,7 +148,7 @@ fmt-check:
 
 # Local pre-publication contract. Slower than CI's rustfmt-only first gate,
 # but catches Clippy and mutation-anchor problems before any PR is opened.
-preflight: fmt-check lint case-check mutation-anchors corpus-categories corpus-counts program-census
+preflight: fmt-check lint python-lint case-check mutation-anchors corpus-categories corpus-counts program-census
     @python3 -m compileall -q scripts research/failures/tools
 
 # Each corpus fixture names a category `corpus-check` lists. Two PRs added a
@@ -158,6 +171,14 @@ corpus-counts:
 # of its own was in none (ADR-0443), which its recipe said two hours later.
 program-census:
     python3 scripts/check_build_programs.py --covered
+
+# What `Python Ruff (new-only)` refuses in CI. A generator's `f = lambda ..` passed
+# this preflight and stopped a pull request (ADR-0471): the check was in CI alone.
+# It needs `ruff`, which nothing here installs, and says so where there is none.
+python-lint:
+    @if command -v ruff >/dev/null; then \
+        python3 scripts/quality_delta.py --base "$(git merge-base origin/master HEAD)"; \
+    else echo "python-lint: NOT RUN, there is no ruff here; CI runs it"; fi
 
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
@@ -241,7 +262,7 @@ test-unit:
 test-compile:
     # ADR-0276: the reference apps, the demo and the generality cases too;
     # `examples/history` keeps the sources as they were.
-    cargo run --quiet -p pw-cli -- fmt --check examples/*.pw examples/lib/*.pw examples/accepted/*.pw examples/rejected/*.pw examples/rules/*/*.pw examples/kiokun/*.pw examples/kiokun-site/*.pw packages/*/*.pw examples/feed/*.pw examples/store/*.pw examples/demo/*.pw examples/generality/*/*.pw examples/tables/*.pw examples/owned/*.pw examples/todomvc/*.pw
+    cargo run --quiet -p pw-cli -- fmt --check examples/*.pw examples/lib/*.pw examples/accepted/*.pw examples/rejected/*.pw examples/rules/*/*.pw examples/kiokun/*.pw examples/kiokun-site/*.pw packages/*/*.pw examples/feed/*.pw examples/feed-tables/*.pw examples/store/*.pw examples/store-tables/*.pw examples/demo/*.pw examples/generality/*/*.pw examples/tables/*.pw examples/owned/*.pw examples/todomvc/*.pw
     cargo run --quiet -p corpus-check -- examples
     # The accepted corpus as the ONE program it is: the shared library plus
     # every accepted file. Feeding it the rejected files too would ask the
@@ -834,6 +855,8 @@ e10-handlers-compute:
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; echo; \
        echo "== what each handler sends, run under Node (compiler/pw-core/tests/handlers.rs)"; echo; \
        cargo test --locked -p pw-core --test handlers 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what answers on the server stays there (compiler/pw-core/tests/server_code_stays_on_the_server.rs)"; echo; \
+       cargo test --locked -p pw-core --test server_code_stays_on_the_server 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== mutation controls (scripts/handler_mutations.py)"; echo; \
        python3 scripts/handler_mutations.py; \
        echo; \
@@ -3292,6 +3315,7 @@ e14-top-captures:
        echo; echo "== the server's patch, and the browser's renderer"; echo; \
        cargo test --locked -p pw-dev-server -- a_handlers_captures_at_the_top_of_the_page_are_set_again 2>&1 | grep -E '^(test |test result)|panicked at'; \
        cargo test --locked -p pw-render-oracle 2>&1 | grep -E '^test result|^---- |panicked at'; \
+       node --test --test-reporter=spec spikes/own-renderer/renderer-contract.test.mjs 2>&1 | grep -E 'two queries|^. (pass|fail) '; \
        echo; echo "== mutation controls (scripts/top_captures_mutations.py)"; echo; \
        CARGO_INCREMENTAL=0 python3 scripts/top_captures_mutations.py; \
      } > docs/evidence/E14/top-captures.txt
@@ -4260,8 +4284,8 @@ e10-members:
        echo "produced by: just e10-members"; \
        echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
        echo "rust: $(rustc --version)"; echo; \
-       echo "== the member tests (compiler/pw-core/tests/members.rs)"; echo; \
-       cargo test --locked -p pw-core --test members 2>&1 | grep -E '^test result|^---- |panicked at'; \
+       echo "== the member tests (compiler/pw-core/tests/members.rs, a_member_is_called.rs, captured_members.rs, speculated_rows.rs)"; echo; \
+       cargo test --locked -p pw-core --test members --test a_member_is_called --test captured_members --test speculated_rows 2>&1 | grep -E '^test result|^---- |panicked at'; \
        echo; echo "== what must stay clean: errors reported"; echo; \
        python3 scripts/accepted_corpus.py; \
        printf 'store: %s\n' "$(./target/debug/pw check packages/pw-std/*.pw packages/pw-platform-web/*.pw examples/domain.pw examples/lib/*.pw examples/store/*.pw 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -cE '^error' || true)"; \
@@ -6143,6 +6167,7 @@ e14-arm-member-reads:
        echo "rust: $(rustc --version)"; echo; \
        echo "== the plan (compiler/pw-core/tests/arm_member_reads.rs)"; echo; \
        cargo test --locked -p pw-core --test arm_member_reads 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       cargo test --locked -p pw-core --lib -- page_values::tests:: program::tests:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== the host's payload (spikes/own-renderer/server/src/main.rs, payload_tests)"; echo; \
        cargo test --locked -p pw-dev-server -- payload_tests 2>&1 | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== mutation controls (scripts/arm_member_reads_mutations.py)"; echo; \

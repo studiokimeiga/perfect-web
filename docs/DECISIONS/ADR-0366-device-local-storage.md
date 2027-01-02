@@ -277,6 +277,7 @@ fn settings_from_1(old: SettingsV1) -> Settings !{} { .. }
   that version's type, runs the functions after it in order, writes the
   result under the new key and only then removes the old one. A failure at
   any step is decision 3's refusal, with the old value left where it was.
+  (Amended 2026-12-27, below: functions that did not load are no refusal.)
 - **An older page stops writing.** A tab still running the build before the
   migration would write the old key, which no newer page reads. A page that
   finds, at boot or by a `storage` event, a version of its value newer than
@@ -973,6 +974,141 @@ retains commands, source hashes and native output. These local checks do not
 replace the complete hosted browser assertion and device campaigns.
 
 
+## Amended 2026-12-27: a migration that did not load loses nothing
+
+**Found** (the 2026-10-21 review; `KNOWN_LIMITATIONS.md`). The functions of
+decision 4 are in the page's computed module, loaded at boot. Where that load
+failed, the value was refused as one that cannot be read. The first change
+then wrote the new version's key, and every later page read that key: the
+older value was still stored, whole, where nothing would read it again. One
+dropped request was enough.
+
+**Decided.** A load that failed says nothing about the value.
+
+1. Such a value is `unmigrated`, not `unreadable`. The page shows the
+   default, and the older key is left as it is.
+2. The page writes nothing of it, as a page that finds a newer version does.
+   A change is shown, and the reader is told where they made it: "What this
+   device kept did not load. Reload to keep your changes."
+3. The next page that loads the functions takes the value on. So does this
+   one, where another tab has done it: that tab's write is heard as any is.
+
+4. **What the device holds is read again once the load has ended**, however it
+   ended, and nothing is waited for between that read, the migration's write
+   and the page's hearing of other tabs. Two tabs opened after a deploy both
+   read version 1; one took it on and its reader changed it, while the other
+   waited for its module and heard nothing. The other then wrote the old
+   notes over the change, as it had since this decision landed, or, where its
+   load failed, refused every change though the value had been taken on.
+5. A page left `unmigrated`, or one that holds nothing yet, reads the value
+   again where another tab changes or removes an older key alone. A page opened
+   after a deploy, with nothing stored, is `default`; a tab from before the
+   deploy may then save under the older key. Until the review of this
+   amendment the page ignored it, wrote the new key at its next change, and
+   the older note was never read again.
+6. **The store is asked at each change, not only what was heard.** Another
+   tab's write is heard a moment late, and by a page brought back from the
+   back-forward cache only once it has read everything again.
+   - Where nothing is under the new key, an older one whose text this page has
+     not read makes the value `unmigrated`, whatever it was: `default`, or
+     `unreadable`, or `migrated` with no room to keep it. Then the change is
+     shown and not kept, and the reader is told so where they made it. The older note is shown in its place once the
+     page has taken it on, and changes are kept from then on.
+   - A newer version found there makes the page `stale`, and it writes nothing.
+     So a tab of an earlier build writes nothing under the older key once the
+     newer one is there, and tells its reader to reload.
+   - A store whose reading throws keeps nothing: the change
+     is shown, and said not to be kept.
+   - The newer versions are not known by name, so the origin's keys are looked
+     through, asked for all at once. With a thousand keys that takes about
+     0.1 ms at a change in Chromium and Firefox and 0.05 ms in WebKit; asked
+     one by one it took 0.24 ms, and 3.5 ms in Firefox, where it grows with
+     the square (2026-12-27, medians, one Mac).
+7. **Where both are written all the same, the newer key is the value.** Two
+   tabs may write in the same instant, and a build from before this amendment
+   does not ask the store. The older text stays whole under its own key. No
+   page reads it while the newer key is there, and no page says so: the two are
+   whole values, made apart, and nothing here can join them. Point 9 is the one
+   exception: a page that has changed nothing since it took a value on takes on
+   what an earlier build's tab saves after it.
+8. **The page waits ten seconds at most** (`?load-deadline=`, ADR-0382) for
+   the module at its start, and as long again for what it computes from the
+   device's values. A module that is asked for and never answered had left the
+   page taking no press. Past the wait it starts as where the load failed: a
+   value to migrate is `unmigrated`, and one that was read is held, with what
+   is computed from it shown at its default until the module comes. A module
+   that comes after the wait does not migrate the value by itself.
+9. **A save that crossed the taking on is taken from its event.** A page reads
+   the older key, writes its own and removes the older one in one task. An
+   earlier build's tab may save in that instant, and the removal then took the
+   save with it, without a word. Looking at the older key again before removing
+   it finds nothing: in Chromium, Firefox and WebKit a task that read a key for
+   a second was not shown what another tab wrote to it meanwhile, three times
+   of three in each (2026-12-27). The write is heard afterwards all the same,
+   with its text. The page puts that back under the older key, and takes it on
+   where its own key still holds what it wrote there; changed since, both stay,
+   as in point 7. So a note the reader deleted from this page's value since may
+   be in storage again, in the text put back under the older key: it is not
+   shown while the newer key is there, and nothing takes it away. **This
+   narrows the gap and does not close it**:
+   - a page closed, or frozen in the back-forward cache, before it hears of the
+     write loses it as before;
+   - so does one whose store has no room to put it back, and the reader is not
+     told: only a development build's log says so;
+   - where it was put back and the newer key could not be written again for lack
+     of room, the page shows the note, but the newer key still holds the value
+     from before it. After a reload the page shows that one, and the note is
+     left under the older key, unless a change made meanwhile was kept.
+
+   Firefox tells a page only of writes made once it listens, so the page listens
+   before it reads.
+
+**A value that cannot be taken on is refused as before**: an older text its
+type does not read, a function that throws, a result unlike the declared type.
+The next page would fail as this one did, so a change is kept under the new
+key. The older text stays under its own key, which is where this decision
+keeps it aside; `name!unreadable` is for text the first write would replace.
+
+**Not chosen.** *Loading again before the first write*: the reader's change
+was made to the default, so the value migrated then would either replace it or
+be replaced by it. *Loading again at boot*: it would mend one dropped request
+and not two, so the rule above is needed with it or without it.
+
+**Held by** twenty tests of `device-store.spec.mjs`: five of the first five
+points ("version 1's notes outlive a
+page whose migration did not load, and the next page takes them"; "what
+another tab wrote while this one's migration was awaited is kept", its module
+late and its module failed; "a page that could not take a value on keeps
+changes again once another tab removes it"; "version 1's notes that cannot be
+read stay under their key, and the first write is kept"), and fifteen of the
+others ("a note an earlier build's tab saves while this page is open is taken
+on"; "a change made before an older note is taken on is not written over it",
+the page hearing of it and brought back to it; "an older note saved once this
+page's own is kept stays under its key, and this page's is shown"; "a page
+writes nothing beside a newer version it has not heard of yet, and says so";
+"a page whose migration never came takes presses once the deadline has
+passed", and its computed values; "an older note … saved again by another tab,
+is not lost", for one with no room and one unreadable, each heard and unheard;
+"a change is kept once there is room for an older note taken on"; "a change
+made while the store cannot be read is shown, and said not to be kept"; "a note
+an earlier build's tab saves in the instant this page takes the older one on is
+not lost"; "a note saved in that instant is put back under its key where this
+page's was changed since"), in three engines; and by sixteen mutants in
+`device_store_mutations.py`, each killed on 2026-12-27. Without points 5's
+second case, 6 and 8, six of the first seven of those fifteen fail in
+each engine; the older note kept under its key passes either way.
+
+**Only where there is an earlier version** (2027-01-01). The above made the
+device's runtime 14,189 bytes as sent, past the 14,000 it is held to
+(`e2e/device-runtime.spec.mjs`), on a page whose one kept value is at its
+first version: no device holds an earlier one of it to take on. The packaging
+now reads the version of each value a build's device pages keep, and where
+none is past its first, taking one on falls away (`PW_MIGRATES`, a feature as
+ADR-0428's are). TodoMVC's is 13,737 bytes; the bound is as it was. What is
+said of a store that cannot be read (point 6) stays in every page that keeps
+a value: a first draft dropped it with the rest, and a review found it. A page with a server
+keeps all of it, as does one on the device that keeps a later version.
+
 ## Landing (2026-10-21)
 
 Landed on `master` with train-12 at `e7664d2eb01aa8c6e91df594bd7270a84a8bf8de`
@@ -1007,3 +1143,8 @@ either). A matcher that waits is now proof only where it has both a `log` and a
 `timeout`. A URL asked by a function has neither even where it did compare, so
 it never is. Three more native cases hold it, one shows an ARIA snapshot's own
 mismatch is still proof, and a mutant with the first rule is caught.
+
+## Amended, 2026-12-30: a value given to a view that keeps it
+
+ADR-0483: PW6804 is told at the prop where a view, itself or through one it uses, keeps
+what it is given. Until then only the type of the parameter was asked.

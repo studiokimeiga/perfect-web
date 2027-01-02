@@ -21,6 +21,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 
@@ -28,11 +29,9 @@ SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 MUTANTS = [
     (
         "a key left unnamed is a name that does not resolve",
-        CHECK,
-        # Re-anchored by ADR-0226, which skips a module a path starts with
-        # there too.
-        "                if wildcards.contains(&nid) || heads.contains(&nid) {\n",
-        "                if false && wildcards.contains(&nid) || heads.contains(&nid) {\n",
+        NAMES,
+        "            Expr::Name(_) if self.wildcards.contains(&id) => {}\n",
+        "            Expr::Name(_) if false && self.wildcards.contains(&id) => {}\n",
     ),
     (
         "`_` is unnamed wherever a policy writes it",

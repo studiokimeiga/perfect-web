@@ -38,7 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::hir::{Body, Decl, Expr, ExprId, Hir, Span};
+use crate::hir::{Body, Decl, DeclKind, Expr, ExprId, Hir, Span};
 use crate::ontology::Facet;
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
@@ -169,6 +169,14 @@ pub fn callbacks(body: &Body, root: ExprId) -> BTreeMap<ExprId, Handed> {
 }
 
 impl Inferred {
+    /// What another part of the same body was found to do, with this.
+    fn absorb(&mut self, other: Inferred) {
+        self.effects.extend(other.effects);
+        self.sources.extend(other.sources);
+        self.evidence.absorb(&other.evidence);
+        self.calls.extend(other.calls);
+    }
+
     /// Effects performed but not declared. Empty means the row is honest.
     ///
     /// An **open row** — one the author did not write at all — is not checked:
@@ -448,10 +456,14 @@ impl<'a> Inference<'a> {
         types: &crate::infer::Types<'_>,
         mut reads: Option<&mut BTreeSet<DefId>>,
     ) -> Inferred {
-        let mut out =
-            self.calls_with_types(unit, body, body.root, Some(types), reads.as_deref_mut());
-        self.member_effects(body, body.root, types, &mut out, reads.as_deref_mut());
-        self.value_effects(unit, body, body.root, types, &mut out, reads);
+        let mut out = Inferred::default();
+        for at in body.work() {
+            let mut found =
+                self.calls_with_types(unit, body, at, Some(types), reads.as_deref_mut());
+            self.member_effects(body, at, types, &mut found, reads.as_deref_mut());
+            self.value_effects(unit, body, at, types, &mut found, reads.as_deref_mut());
+            out.absorb(found);
+        }
         out
     }
 
@@ -741,7 +753,11 @@ impl<'a> Inference<'a> {
 
     /// What one body performs, resolving unqualified calls within `unit`.
     pub fn infer_at(&self, unit: usize, body: &Body) -> Inferred {
-        self.infer_rooted(unit, body, body.root)
+        let mut out = Inferred::default();
+        for at in body.work() {
+            out.absorb(self.infer_rooted(unit, body, at));
+        }
+        out
     }
 
     /// The same inference, over one subtree.
@@ -841,33 +857,19 @@ impl<'a> Inference<'a> {
                 Expr::Field { .. } if !callees.contains(&id) => Some(id),
                 _ => None,
             };
-            if let (Some(types), Some(field)) = (types, field) {
-                match types.member_read(body, field) {
-                    Some(crate::infer::MemberRead::Member(Some(sig))) => {
-                        let invokes = match body.expr(id) {
-                            Expr::Call { .. } => self.sigs.by_def(sig.definition).is_some(),
-                            _ => self.sigs.property_receiver(sig).is_some(),
-                        };
-                        if invokes {
-                            let effects = self.member_performs(sig, reads.as_deref_mut());
-                            out.calls.push(Called {
-                                call: id,
-                                callee: sig.definition,
-                                effects: effects.into_iter().collect(),
-                            });
-                        }
-                        // member_effects charges this member's row. Structural
-                        // fields and function values do not become invocations.
-                        continue;
-                    }
-                    Some(
-                        crate::infer::MemberRead::Member(None)
-                        | crate::infer::MemberRead::Unknown
-                        | crate::infer::MemberRead::Never
-                        | crate::infer::MemberRead::Parameter,
-                    ) => continue,
-                    Some(crate::infer::MemberRead::Path) | None => {}
+            if let (Some(types), Some(field)) = (types, field)
+                && let Some(invoked) = self.invoked(types, body, id, field)
+            {
+                if let Some(sig) = invoked {
+                    let effects = self.member_performs(sig, reads.as_deref_mut());
+                    out.calls.push(Called {
+                        call: id,
+                        callee: sig.definition,
+                        effects: effects.into_iter().collect(),
+                    });
                 }
+                // member_effects charges this member's row.
+                continue;
             }
             let Expr::Call { callee, .. } = body.expr(id) else {
                 continue;
@@ -982,6 +984,84 @@ impl<'a> Inference<'a> {
     /// effect propagation does. A second resolver would agree until it did not.
     pub fn resolved_from(&self, unit: usize, path: &str) -> Option<DefId> {
         self.resolved(unit, path)
+    }
+
+    /// **The resource that an element's `resource={..}` names** (A-007), where `e` is a
+    /// declaration's name and that declaration is a resource (ADR-0251).
+    pub fn mounted(
+        &self,
+        unit: usize,
+        lexical: &crate::lexical::Lexical,
+        body: &Body,
+        e: ExprId,
+    ) -> Option<DefId> {
+        let root = crate::resume::root_name(body, e)?;
+        if lexical.binder(root).is_some() {
+            return None;
+        }
+        // Among what an expression names, so a type of its name does not hide it.
+        let term = crate::resolve::Namespace::Term;
+        let path = path_of(body, e);
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+            self.workspace.resolve_path_in(unit, term, &path)
+        else {
+            return None;
+        };
+        (self.sigs.kind_of(def) == Some(DeclKind::Resource)).then_some(def)
+    }
+
+    /// **The member that `id` runs, by its receiver's type** (ADR-0351): `v.owned` and
+    /// `v.owned()` run `owned`, where `field` is the `v.owned` of each. `Some(None)` where it
+    /// runs no declaration: a field is read, or the function that one holds is called.
+    /// `None` where `field` is no member of a value, but a module's path.
+    fn invoked<'t>(
+        &self,
+        types: &crate::infer::Types<'t>,
+        body: &Body,
+        id: ExprId,
+        field: ExprId,
+    ) -> Option<Option<&'t crate::signatures::Signature>> {
+        let sig = match types.member_read(body, field)? {
+            crate::infer::MemberRead::Path => return None,
+            crate::infer::MemberRead::Member(Some(sig)) => sig,
+            crate::infer::MemberRead::Member(None)
+            | crate::infer::MemberRead::Unknown
+            | crate::infer::MemberRead::Never
+            | crate::infer::MemberRead::Parameter => return Some(None),
+        };
+        let runs = match body.expr(id) {
+            Expr::Call { .. } => self.sigs.by_def(sig.definition).is_some(),
+            _ => self.sigs.property_receiver(sig).is_some(),
+        };
+        Some(runs.then_some(sig))
+    }
+
+    /// **Each member that a body of `unit` reads or calls**, by the expression that does, with
+    /// its name: the declaration that it runs, or `None` where it runs none ([`Self::invoked`]).
+    /// The `v.owned` of `v.owned()` is that call's, and is not listed by itself. A rule that
+    /// asks what a body calls asks here too, since a path names no member.
+    pub(crate) fn members_run(
+        &self,
+        unit: usize,
+        body: &Body,
+    ) -> BTreeMap<ExprId, (String, Option<DefId>)> {
+        let Some(types) = self.types.get(&(unit, body.owner)) else {
+            return BTreeMap::new();
+        };
+        let callees = body.callees();
+        let members = body.walk().into_iter().filter_map(|id| {
+            let field = match body.expr(id) {
+                Expr::Call { callee, .. } => *callee,
+                _ if callees.contains(&id) => return None,
+                _ => id,
+            };
+            let Expr::Field { name, .. } = body.expr(field) else {
+                return None;
+            };
+            let run = self.invoked(types, body, id, field)?;
+            Some((id, (name.clone(), run.map(|sig| sig.definition))))
+        });
+        members.collect()
     }
 
     /// What a CALL names, preferring the namespace calls live in.
@@ -1172,7 +1252,7 @@ impl<'a> Inference<'a> {
         out: &mut Vec<String>,
     ) {
         for (_, root) in decl.term_roots() {
-            if !root.context.contributes_to_declaration() {
+            if !root.context.adds_to_declaration() {
                 continue;
             }
             out.extend(self.infer_rooted(unit, b, root.root).effects);

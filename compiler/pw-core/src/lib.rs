@@ -25,6 +25,7 @@ pub mod affine;
 /// Charter §7.1, §7.10, §8.2 checks that read a type the author wrote.
 /// Distinct from `types`, which is the value-type model itself.
 pub mod annotations;
+pub mod attributes;
 pub mod backend;
 pub mod binding;
 pub mod boundary;
@@ -41,9 +42,12 @@ pub mod diag;
 pub mod diagnostics;
 pub mod effects;
 pub mod exhaust;
+mod fixed;
 pub mod graph;
+mod habits;
 pub mod hir;
 pub mod holds;
+pub mod html_attributes;
 pub mod infer;
 pub mod koka;
 pub mod labels;
@@ -53,6 +57,7 @@ pub mod lexical;
 pub mod lower;
 pub mod manifest;
 pub mod marko;
+mod markup_place;
 pub mod names;
 pub mod ontology;
 pub mod outcome;

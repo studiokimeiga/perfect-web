@@ -271,7 +271,7 @@ MUTANTS = [
         "a payment paid keeps its order's sweep",
         MEMORY,
         STORE,
-        "    if settled_for_good(settled.status) {\n",
+        "    if settled_for_good(status) {\n",
         "    if false {\n",
     ),
     (

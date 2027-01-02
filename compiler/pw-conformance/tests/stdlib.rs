@@ -116,6 +116,8 @@ public query Suffix(text: String, part: String) -> Bool { String.ends_with(text,
 
 public query Inside(text: String, part: String) -> Bool { String.contains(text, part) }
 
+public query InsideLast(part: String, text: String) -> Bool { String.contains(text, part) }
+
 public query Joined(parts: List<String>, separator: String) -> String { String.join(parts, separator) }
 
 public query Trimmed(text: String) -> String { String.trim(text) }
@@ -312,6 +314,166 @@ fn records_are_sorted_stably_and_built_in_lists() {
         call(&build, &[Val::S64(7), Val::String("人".into())]),
         Ok(Val::List(vec![word("人", 7), word("人!", 8)]))
     );
+}
+
+/// **Where a text's beginning is met more than once**, and at its ends: what is looked for
+/// is found by its first byte, and each place that has it is looked at whole (ADR-0457).
+#[test]
+fn a_text_is_found_in_another() {
+    let r = compiled("s.Inside");
+    let inside =
+        |text: &str, part: &str| call(&r, &[Val::String(text.into()), Val::String(part.into())]);
+    let texts = [
+        "",
+        "a",
+        "aab",
+        "aaab",
+        "abab",
+        "ababac",
+        "xabay",
+        "é",
+        "èé",
+        "\u{4eba}\u{4eba}\u{5165}",
+    ];
+    for text in texts {
+        for part in texts
+            .iter()
+            .copied()
+            .chain(["b", "ab", "ac", "abc", "aba", "bac", "\u{5165}"])
+        {
+            assert_eq!(
+                inside(text, part),
+                Ok(Val::Bool(text.contains(part))),
+                "{part:?} in {text:?}"
+            );
+        }
+    }
+}
+
+/// **A place that is only taken for one is looked at whole** (ADR-0457). Eight are told
+/// together, and two kinds are told wrongly: one after a place that has both ends of the
+/// part, and is itself one bit from having them; and a byte with its highest bit changed.
+#[test]
+fn a_place_is_not_taken_for_one_that_has_the_part() {
+    let r = compiled("s.Inside");
+    for (part, text) in [
+        ("abb", "aabc--------"),
+        ("abcb", "aaabcc--------"),
+        ("C", "ééééééééé"),
+    ] {
+        let args = [text, part].map(|s| Val::String(s.into()));
+        assert_eq!(
+            call(&r, &args),
+            Ok(Val::Bool(false)),
+            "{part:?} in {text:?}"
+        );
+        let both = format!("{text}{part}");
+        let args = [&both, part].map(|s| Val::String(s.into()));
+        assert_eq!(call(&r, &args), Ok(Val::Bool(true)), "{part:?} in {both:?}");
+    }
+}
+
+/// Letters of one to four bytes that share some: a byte with the one below it, a first byte
+/// with another's, a last byte with another's, and all but the last or the third.
+const ALIKE: [char; 14] = [
+    'a',
+    '`',
+    'b',
+    '\u{0}',
+    'é',
+    'è',
+    '©',
+    'д',
+    '人',
+    '亻',
+    '\u{4e7a}',
+    '😀',
+    '😁',
+    '\u{1f440}',
+];
+
+/// **A text is found where it is and nowhere else** (ADR-0457): seeded, as `str::contains`
+/// finds it, in texts of letters that are much alike, with parts taken from them, parts one
+/// letter off, and parts of one letter and of one byte. Eight places are looked at together,
+/// so texts of every length to some nine times that.
+#[test]
+fn a_text_is_found_as_rust_finds_it() {
+    let r = compiled("s.Inside");
+    let mut rng = Rng(0x0457);
+    let mut found = [0; 2];
+    for case in 0..12_000 {
+        // Few letters, so that what is looked for is met often, and nearly met.
+        let of = [(); 3].map(|()| ALIKE[rng.below(ALIKE.len() as u64) as usize]);
+        let letters = case % 72;
+        let text: Vec<char> = (0..letters).map(|_| of[rng.below(3) as usize]).collect();
+        let from = rng.below(letters + 1) as usize;
+        let long = 1 + rng.below(if case % 5 == 0 { 40 } else { 5 }) as usize;
+        let mut part: Vec<char> = text.iter().copied().skip(from).take(long).collect();
+        match rng.below(3) {
+            0 if !part.is_empty() => {
+                let at = rng.below(part.len() as u64) as usize;
+                part[at] = ALIKE[rng.below(ALIKE.len() as u64) as usize];
+            }
+            1 => part.push(of[rng.below(3) as usize]),
+            _ => {}
+        }
+        let [text, part] = [text, part].map(|of| of.into_iter().collect::<String>());
+        let is = text.contains(&part);
+        found[usize::from(is)] += 1;
+        assert_eq!(
+            call(&r, &[Val::String(text.clone()), Val::String(part.clone())]),
+            Ok(Val::Bool(is)),
+            "{part:?} in {text:?}"
+        );
+    }
+    assert!(found.iter().all(|n| *n > 3_000), "{found:?}");
+}
+
+/// **At each place of a text, and at its end**: a part of one byte, of one letter and of two
+/// letters, in texts of eight places, a few more and a few fewer.
+#[test]
+fn a_text_is_found_at_every_place() {
+    let r = compiled("s.Inside");
+    for part in ["x", "é", "人", "😀", "xy", "éx", "人é", "😀人", "ééé"] {
+        for filler in ["-", "è", "亻", "😁"] {
+            for places in 0..28 {
+                for at in 0..=places {
+                    let text = format!("{}{part}{}", filler.repeat(at), filler.repeat(places - at));
+                    let part = Val::String(part.into());
+                    let said = call(&r, &[Val::String(text.clone()), part]);
+                    assert_eq!(said, Ok(Val::Bool(true)), "at {at} of {text:?}");
+                }
+                let text = filler.repeat(places);
+                let said = call(&r, &[Val::String(text.clone()), Val::String(part.into())]);
+                assert_eq!(said, Ok(Val::Bool(false)), "in {text:?}");
+            }
+        }
+    }
+}
+
+/// **Nothing past a text is read**: one that is looked through ends where the memory does,
+/// where a byte more is a trap. The text comes after its part in memory, so one of these
+/// lengths ends it there; and with parts of each length, at each place of sixteen.
+#[test]
+fn a_text_is_looked_through_to_the_end_of_memory() {
+    let r = compiled("s.InsideLast");
+    const PAGE: usize = 64 * 1024;
+    for long in 1..=40 {
+        for letter in ["x", "é"] {
+            let part = "x".repeat(long % letter.len()) + &letter.repeat(long / letter.len());
+            for bytes in PAGE - 80..=PAGE {
+                let before = "-".repeat(bytes - part.len());
+                for (text, is) in [
+                    (format!("{before}{part}"), true),
+                    ("-".repeat(bytes), false),
+                ] {
+                    let args = [&part, &text].map(|s| Val::String(s.clone()));
+                    let said = call(&r, &args);
+                    assert_eq!(said, Ok(Val::Bool(is)), "{part:?} in {bytes} bytes");
+                }
+            }
+        }
+    }
 }
 
 #[test]

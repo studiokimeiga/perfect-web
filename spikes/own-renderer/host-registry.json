@@ -20,6 +20,14 @@
       "dist": "dist-feed",
       "prerequisite": "feed.sh"
     },
+    "feed-tables": {
+      "dist": "dist-feed-tables",
+      "prerequisite": "feed-tables.sh"
+    },
+    "store-tables": {
+      "dist": "dist-store-tables",
+      "prerequisite": "store-tables.sh"
+    },
     "kiokun": {
       "dist": "dist-kiokun",
       "prerequisite": "kiokun-site.sh"
@@ -739,6 +747,11 @@
       ]
     },
     "stable-layout.spec.mjs": {
+      "roles": [
+        "base"
+      ]
+    },
+    "stepper.spec.mjs": {
       "roles": [
         "base"
       ]

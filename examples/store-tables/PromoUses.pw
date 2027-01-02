@@ -1,0 +1,10 @@
+// Which codes a reader has used: each once, by its key.
+module PromoUses
+import capability.{ UserId }
+
+type PromoUse = PromoUse { owner: UserId, code: String }
+
+table PromoUses
+    row   PromoUse
+    key   owner, code
+    owned by owner

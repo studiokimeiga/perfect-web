@@ -58,6 +58,24 @@ MUTANTS = [
         "        Expr::Name(_) => types.lexical().binder(callee).is_some(),",
         "        Expr::Name(_) => false,",
     ),
+    (
+        "a member read runs nothing (ADR-0048)",
+        AFFINE,
+        "        _ => (!callees.contains(&id) && types.runs_a_member(body, id)).then_some(id),\n",
+        "        _ => (!callees.contains(&id) && types.runs_a_member(body, id) && false).then_some(id),\n",
+    ),
+    (
+        "a call's own member is counted beside it",
+        AFFINE,
+        "        _ => (!callees.contains(&id) && types.runs_a_member(body, id)).then_some(id),\n",
+        "        _ => (!callees.contains(&id) || types.runs_a_member(body, id)).then_some(id),\n",
+    ),
+    (
+        "a member read of what was just acquired keeps it",
+        AFFINE,
+        "                        _ if self.types.runs_a_member(body, p) => self.taken(p, p),\n",
+        "",
+    ),
 ]
 
 TESTS = [

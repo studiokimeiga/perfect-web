@@ -158,6 +158,33 @@ impl Stage {
         }
     }
 }
+
+/// **`told`, each name as its author wrote it**: `item` for the `item~3` that a template reads a
+/// block's own by (ADR-0136). A part's, `t.Page~ui~3`, is no name of theirs, and is left. So is
+/// what stands in a text, `"item~3"`, which is theirs as it is.
+fn as_written(told: &str) -> String {
+    let quotes = |s: &str| {
+        let s = s.replace(r"\\", "").replace(r#"\""#, "");
+        s.matches('"').count()
+    };
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut out, mut rest) = (String::new(), told);
+    while let Some((before, after)) = rest.split_once('~') {
+        out.push_str(before);
+        let number = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let around = out.trim_end_matches(word);
+        let (earlier, later) = told.split_at(told.len() - after.len());
+        let in_a_text = quotes(earlier) % 2 == 1 && quotes(later) > 0;
+        let renamed =
+            number > 0 && around.len() < out.len() && !around.ends_with('~') && !in_a_text;
+        if !renamed {
+            out.push('~');
+        }
+        rest = if renamed { &after[number..] } else { after };
+    }
+    out + rest
+}
+
 #[derive(Debug)]
 pub(crate) struct Refusal {
     pub stage: Stage,
@@ -170,7 +197,7 @@ impl Refusal {
         Self {
             stage,
             owner: owner.into(),
-            message,
+            message: as_written(&message),
             at: None,
         }
     }
@@ -187,9 +214,18 @@ impl Refusal {
             });
         Self::new(Stage::Wit, &owner, format!("WIT: {error}"))
     }
-    pub fn at(mut self, text: &str) -> Self {
-        self.at = Some(text.into());
-        self
+    /// A refusal of what the page at `owner` says, `source`, which is quoted as it stands: a `~`
+    /// there is its author's, `href="/v~2/"`, and no name composition made.
+    pub fn of_source(owner: &str, source: &str, why: &str) -> Self {
+        let why = as_written(why);
+        Self {
+            stage: Stage::Template,
+            owner: owner.into(),
+            message: format!(
+                "a template part the renderer cannot render: {owner}: `{source}`: {why}"
+            ),
+            at: Some(source.into()),
+        }
     }
     fn diagnostic(&self, units: &[Unit]) -> Option<(usize, Diagnostic)> {
         let mut located = None;
@@ -216,7 +252,7 @@ impl Refusal {
             severity: Severity::Error, message: self.message.clone(), primary_span: span,
             related: Vec::new(),
             explanation: Some("The executable backend refused this program. Accepting it during check would promise an artifact the compiler cannot execute. Check and build use the same lowering, encoding, audit and page plans.".into()),
-            repairs: vec![Repair { description: "use a supported construct described by the refusal, or supply the body the program depends on".into(), replacement: None }],
+            repairs: vec![Repair { description: crate::habits::refusal(&self.message).unwrap_or("use a supported construct described by the refusal, or supply the body the program depends on").into(), replacement: None }],
         }))
     }
 }
@@ -412,4 +448,50 @@ fn validate_units(
         }
         Validation::finish(diagnostics, plan)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Refusal, as_written};
+
+    /// A name that composition made is told as its author wrote it, and nothing else is changed.
+    #[test]
+    fn a_renamed_name_is_told_as_it_was_written() {
+        for (told, as_it_reads) in [
+            (
+                "reads `item~3.open` in a row of `all~12`",
+                "reads `item.open` in a row of `all`",
+            ),
+            ("`two_words~1`", "`two_words`"),
+            ("part 3 reads `#t.P~ui~7`", "part 3 reads `#t.P~ui~7`"),
+            (
+                "`SignedIn~holds` and `cart~Shell`",
+                "`SignedIn~holds` and `cart~Shell`",
+            ),
+            ("a ~1 b~ ~", "a ~1 b~ ~"),
+            // In a text that it quotes, it is the author's own.
+            (
+                r#"`only(all~2, "a~1")` of `all~2`"#,
+                r#"`only(all, "a~1")` of `all`"#,
+            ),
+            (
+                r#"`f("\"b~1", "c~2\\", x~3)`"#,
+                r#"`f("\"b~1", "c~2\\", x)`"#,
+            ),
+            (r#"one " alone, `x~3`"#, r#"one " alone, `x`"#),
+            ("nothing of either", "nothing of either"),
+        ] {
+            assert_eq!(as_written(told), as_it_reads);
+        }
+    }
+
+    /// What a refusal quotes of a page is its author's, whatever it looks like.
+    #[test]
+    fn a_quoted_source_is_told_as_it_stands() {
+        for source in ["href=\"{item.name}/v~2/x\"", "{item.name} of v~2"] {
+            let said = Refusal::of_source("t.P~ui", source, "reads `item~2`").message;
+            let told = format!("t.P~ui: `{source}`: reads `item`");
+            assert!(said.ends_with(&told), "{said}");
+        }
+    }
 }

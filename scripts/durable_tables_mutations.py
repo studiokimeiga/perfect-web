@@ -84,6 +84,7 @@ SERVER = ROOT / "spikes/own-renderer/server"
 LAYER = SERVER / "src/tables_pg.rs"
 MAIN = SERVER / "src/main.rs"
 DATA = SERVER / "src/data.rs"
+HOSTS = SERVER / "src/hosts.rs"
 
 MUTANTS = [
     # 1. the routing
@@ -91,8 +92,8 @@ MUTANTS = [
      '    let tables = match std::env::var("PW_TABLES_DATABASE_URL") {\n',
      '    let tables = match std::env::var("PW_TABLES_DATABASE_URL_NOT_NAMED") {\n'),
     ("a database named for the tables is not used", MAIN,
-     "    let tables_layer = match &tables {\n",
-     "    let tables_layer = match &None::<tables_pg::Database> {\n"),
+     "                tables.as_ref(),\n                first.as_ref(),\n",
+     "                None::<&tables_pg::Database>,\n                first.as_ref(),\n"),
     # 2. one transaction
     ("an interaction's record is left to the host's materializer", LAYER,
      "    fn keeps_interactions(&self) -> bool {\n        true\n    }\n",
@@ -223,9 +224,9 @@ MUTANTS = [
      "                 AND failed IS NOT DISTINCT FROM $10 \\\n"),
     # 6. the review of 3ccd083a
     ("a command waits for its session holding its host's turn", PLATFORM,
-     "        let place = self.inner.lock_session(key)?;\n",
+     "        let place = self.inner.lock_session(key, fence.until)?;\n",
      "        let holding = self.begin()?;\n"
-     "        let place = self.inner.lock_session(key)?;\n"
+     "        let place = self.inner.lock_session(key, fence.until)?;\n"
      "        drop(holding);\n"),
     ("a command holding the turn waits for a connection", LIB,
      "        let lease = open.lease.as_mut().ok_or(Error::Ended)?;\n",
@@ -316,8 +317,63 @@ MUTANTS = [
     ("a lifecycle is run once more than the layer's attempts", MAIN,
      "            if attempt >= LIFECYCLE_ATTEMPTS {\n",
      "            if attempt > LIFECYCLE_ATTEMPTS {\n"),
+    # So is a press's command (ADR-0397, amended 2026-12-27).
+    ("a press that conflicted is not run again", MAIN,
+     "            let conflicted = data::take_conflicted(component_id);\n",
+     "            let conflicted = data::take_conflicted(component_id) && false;\n"),
+    ("a press is run again whatever refused it", MAIN,
+     "            let conflicted = data::take_conflicted(component_id);\n",
+     "            let conflicted = data::take_conflicted(component_id) || true;\n"),
+    ("a press is run once more than the layer's attempts", MAIN,
+     "            let last = attempt == pw_table_postgres::ATTEMPTS ",
+     "            let last = attempt > pw_table_postgres::ATTEMPTS "),
+    ("a press that waited too long for its session is not run again", LAYER,
+     "                    pw_table_postgres::Error::Locked(_) => data::locks_end().is_some(),\n",
+     "                    pw_table_postgres::Error::Locked(_) => false,\n"),
+    ("a press's waits for its session are not bounded together", LAYER,
+     "            until: data::locks_end(),\n",
+     "            until: None,\n"),
+    ("each answer from a record reads the outbox for itself", HOSTS,
+     "            if asked.succeeded > begun {\n",
+     "            if asked.succeeded > begun && false {\n"),
+    ("a read cut short by its asker's own wait is shared as a failure", HOSTS,
+     "        reading.ended = (!cut_short).then(|| read.clone());\n",
+     "        reading.ended = (!cut_short || true).then(|| read.clone());\n"),
+    ("one who asks after a read has ended is answered by it", HOSTS,
+     "        let begun = asked.begun;\n",
+     "        let begun = asked.begun - u64::from(!asked.reading && asked.begun > 0);\n"),
+    ("one whose shared read has ended waits for the next one too", HOSTS,
+     "            // First, whatever others have begun since.\n"
+     "            if asked.succeeded > begun {\n",
+     "            // First, whatever others have begun since.\n"
+     "            if asked.succeeded > begun && !asked.reading {\n"),
+    ("a server that says nothing holds an answer from a record", HOSTS,
+     "    on.block_on(async { tokio::time::timeout_at(until.into(), step).await })\n",
+     "    on.block_on(async { tokio::time::timeout_at((until + ASKED_WITHIN * 9).into(), step).await })\n"),
+    ("a press that committed on another host is answered as its own run ended", MAIN,
+     "            if let Some(recorded) = self.recorded_elsewhere(record) {\n",
+     "            if let Some(recorded) = self.recorded_elsewhere(record).filter(|_| false) {\n"),
+    ("a press answered from a record between its runs leaves this host's reads as they were", MAIN,
+     "                self.refresh_recorded(session);\n"
+     "                let _ = identity::take_refusal();\n",
+     "                let _ = identity::take_refusal();\n"),
+    ("a press sent again and answered from its record leaves this host's reads as they were", MAIN,
+     "            self.refresh_recorded(session);\n"
+     "            return if self.invoked_by_platform",
+     "            return if self.invoked_by_platform"),
+    ("a host answering from a record does not take in the other hosts' commits", MAIN,
+     "        if let Err(why) = tail.heard_now(|heard| self.take_in(tail, heard)) {\n",
+     "        if let Err(why) = tail.heard_now(|heard| tail.passed(heard.through)) {\n"),
+    ("a host answering from a record does not tell the session's pages", MAIN,
+     "        self.refresh_uncertain_browser(session, &[], &[]);\n",
+     "        let _ = session;\n"),
+    ("a conflict met at the session's row is not noted", LAYER,
+     "                    pw_table_postgres::Error::Serialization(_) => true,\n",
+     "                    pw_table_postgres::Error::Serialization(_) => false,\n"),
     ("a statement's conflict is not noted for the lifecycle", MAIN,
+     "                Err(why) => {\n"
      "                    data::note_conflicted(component_id, staging.conflicted());\n",
+     "                Err(why) => {\n"
      "                    data::note_conflicted(component_id, false);\n"),
     ("a commit's conflict is not noted for the lifecycle", MAIN,
      "                        data::note_conflicted(component_id, conflicted);\n",

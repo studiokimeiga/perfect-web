@@ -264,8 +264,10 @@ lifecycle and owned Clock actions. What stays open, in order:
    Open: four conflicts in a row (sustained contention), after which the
    guest's rows stay where they were, logged; a lifecycle that never ran
    (a host gone between the account's opening and its lifecycle), which a
-   merge recorded beside the guest's rows would cover; and a browser
-   command's conflict run again by the platform (L1's item 5).
+   merge recorded beside the guest's rows would cover. A browser command's
+   conflict is run again by the platform (L1's item 5; ADR-0397, amended
+   2026-12-27) where the command is `idempotent_by` its interaction; one
+   that is not is still refused at its first.
 4. **The owned Clock witness stands twice**: done (2026-11-16, with item 3's
    change): `tests::owned_clock` (L2's) is kept, which `e14-durable-tables`
    names, and `tests::protected_migration`'s copy (L3's, `4f80e543`) is gone
@@ -282,8 +284,9 @@ lifecycle and owned Clock actions. What stays open, in order:
    retained outbox's protocol: since platform 0004 an older generic-table worker
    beside a newer one is safe, only slower to be heard (it sends no
    NOTIFY), and a deploy still replaces every worker at once.
-8. **L7, the benchmark store on tables**, and the feed: the apps' port,
-   ADR-0440's application modeling.
+8. **L7, the canonical feed and store on tables**: both are ported (2026-12-27; ADR-0456,
+   ADR-0457), beside the hand-written ones. Left: the hand-written layers' removal, with the
+   test controls that go with them, which specs of other things use.
 9. **`PgTables::forget_outbox` has no caller**: done (2026-11-16, ADR-0440
    amended): it is gone with its statement; its test keeps the trimming,
    with the limit's batches; the durable tables' mutant that put L1's

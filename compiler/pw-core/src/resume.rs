@@ -136,7 +136,7 @@ pub fn capture_map(hirs: &[&Hir], sigs: &Signatures) -> crate::template_ir::Hand
 
 /// Each prop a view is given in `body`: its value, the view and its name as
 /// written, and the parameter.
-fn props_in(
+pub(crate) fn props_in(
     body: &crate::hir::Body,
     ws: &Workspace,
     at: usize,
@@ -155,7 +155,8 @@ fn props_in(
         if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
             continue;
         }
-        let (Resolution::Local(def) | Resolution::Imported { def, .. }) = ws.resolve(at, tag)
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) =
+            ws.resolve_in(at, crate::resolve::Namespace::Ui, tag)
         else {
             continue;
         };
@@ -395,7 +396,7 @@ pub(crate) fn captures_of(
     if body.bound.contains(&lambda) {
         return Vec::new();
     }
-    let own = crate::resolve::local_bindings_from(body, lambda);
+    let own = crate::lexical::made_in(body, lambda);
     let signal = |b: crate::lexical::Binder| {
         body.signals.iter().any(|s| {
             matches!(body.expr(*s), Expr::Let { pat: Some(p), .. }
@@ -410,7 +411,7 @@ pub(crate) fn captures_of(
         let Some(b) = lexical.binder(e) else {
             continue;
         };
-        if own.contains(n) || signal(b) || out.iter().any(|(m, ..)| m == n) {
+        if own.contains(&b) || signal(b) || out.iter().any(|(m, ..)| m == n) {
             continue;
         }
         out.push((n.clone(), body.expr_span(e), e));
@@ -479,8 +480,8 @@ pub(crate) fn capture_names_and_types(
 /// (`session:`, `user:`, `organization:`), or `private:` where it is cached
 /// privately and names none. Read from [`manifest_scope`], so the two cannot
 /// say different things; the browser's decision holds a capture to it.
-pub fn page_scope(hir: &Hir, decl: &Decl) -> &'static str {
-    let Some(label) = manifest_scope(hir, decl) else {
+pub fn page_scope(decl: &Decl) -> &'static str {
+    let Some(label) = manifest_scope(decl) else {
         return "private:";
     };
     match label.restrictions().next() {
@@ -493,7 +494,7 @@ pub fn page_scope(hir: &Hir, decl: &Decl) -> &'static str {
     }
 }
 
-pub(crate) fn manifest_scope(hir: &Hir, decl: &Decl) -> Option<crate::privacy::Label> {
+pub(crate) fn manifest_scope(decl: &Decl) -> Option<crate::privacy::Label> {
     // A declared principal. `session`, `user` and `organization` each name WHO
     // the scope belongs to, which is what a flow relation needs.
     let by_visibility = match decl.visibility.as_deref() {
@@ -519,10 +520,8 @@ pub(crate) fn manifest_scope(hir: &Hir, decl: &Decl) -> Option<crate::privacy::L
     // accept a session value and a session-partitioned one accept a user value,
     // in both directions, silently.
     //
-    // Read through `check.rs::declared_cache` because a `query` writes the
-    // policy in its block and a `page` writes it inside its body.
-    let privately_cached =
-        crate::check::declared_cache(hir, decl).is_some_and(|(v, _)| v == "private");
+    // Read through `check.rs::declared_cache`, as every rule about it is.
+    let privately_cached = crate::check::declared_cache(decl).is_some_and(|(v, _)| v == "private");
 
     match (by_visibility, privately_cached) {
         // A principal is declared. `cache private` beside it adds nothing: it
@@ -596,7 +595,7 @@ pub fn check(
         let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
         // **Where the manifest lands.** A resume manifest ships with its
         // document, so what it may hold is what that document may hold.
-        let destination = manifest_scope(hir, decl);
+        let destination = manifest_scope(decl);
 
         for lambda in handlers {
             // Build-time artifact agreement: every capture must have a type
@@ -775,43 +774,23 @@ pub(crate) fn capture_names(
 /// field can change under a patch that does not re-render the element
 /// (KNOWN_LIMITATIONS: captures are not a patched part).
 ///
-/// Conservative where a name could mean something else. A capture whose root
-/// the handler rebinds, through its parameters or any pattern inside it, is
-/// carried whole: a field path taken through the wrong binding could name a
-/// field the capture does not have, and the page would fail to render.
+/// `item.shown`, where `shown` is a function (ADR-0048), is a path as a field's is: a host
+/// computes it when it renders the page, as it does one that the page shows (ADR-0217).
+///
+/// A name that the handler binds again is the handler's own from there, and no capture is read
+/// through it: of `{ let item = item.open; n = item }`, `item.open` is the path. Until
+/// 2026-12-31 a name was the handler's wherever it was written, once the handler bound it
+/// anywhere, and that one was told "`item` is not bound here".
 pub(crate) fn capture_paths(
     body: &crate::hir::Body,
     lexical: &crate::lexical::Lexical,
     lambda: ExprId,
 ) -> Vec<String> {
-    let Expr::Lambda {
-        params,
-        body: inner,
-        ..
-    } = body.expr(lambda)
-    else {
+    let Expr::Lambda { body: inner, .. } = body.expr(lambda) else {
         return Vec::new();
     };
     let captured = capture_names(body, lexical, lambda);
-    let mut rebound: std::collections::BTreeSet<String> = params
-        .iter()
-        .flat_map(|p| crate::labels::bound_names(body, *p))
-        .map(|(n, _)| n)
-        .collect();
-    for e in body.walk_from(*inner) {
-        let pats = match body.expr(e) {
-            Expr::Let { pat: Some(p), .. } | Expr::For { pat: Some(p), .. } => vec![*p],
-            Expr::Match { arms, .. } => arms.iter().map(|a| a.pat).collect(),
-            Expr::Lambda { params, .. } => params.clone(),
-            _ => Vec::new(),
-        };
-        rebound.extend(
-            pats.into_iter()
-                .flat_map(|p| crate::labels::bound_names(body, p))
-                .map(|(n, _)| n),
-        );
-    }
-
+    let own = crate::lexical::made_in(body, lambda);
     let mut read = std::collections::BTreeSet::new();
     let mut inner_links = std::collections::BTreeSet::new();
     for e in body.walk_from(*inner) {
@@ -829,20 +808,17 @@ pub(crate) fn capture_paths(
         let Some(path) = field_chain(body, e) else {
             continue;
         };
-        let Some(capture) = captured.iter().find(|c| covers(c, &path)) else {
+        if !captured.iter().any(|c| covers(c, &path)) {
             continue;
-        };
+        }
         let mut link = e;
         while let Expr::Field { base, .. } = body.expr(link) {
             inner_links.insert(*base);
             link = *base;
         }
-        let root = capture.split('.').next().unwrap_or(capture);
-        read.insert(if rebound.contains(root) {
-            capture.clone()
-        } else {
-            path
-        });
+        if !lexical.binder(link).is_some_and(|b| own.contains(&b)) {
+            read.insert(path);
+        }
     }
     // A path under another one is already carried by it.
     read.iter()
@@ -879,6 +855,23 @@ pub(crate) fn field_chain(body: &crate::hir::Body, e: ExprId) -> Option<String> 
         Expr::Field { base, name } => field_chain(body, *base).map(|b| format!("{b}.{name}")),
         _ => None,
     }
+}
+
+/// Where the handler `within` reads the path `capture` that it carries, and not a name of its
+/// own that is written alike.
+pub(crate) fn capture_read(
+    body: &crate::hir::Body,
+    lexical: &crate::lexical::Lexical,
+    within: ExprId,
+    capture: &str,
+) -> Option<ExprId> {
+    let own = crate::lexical::made_in(body, within);
+    let around = |e| {
+        let bound = crate::lexical::path_root(body, e).and_then(|root| lexical.binder(root));
+        bound.is_some_and(|b| !own.contains(&b))
+    };
+    let mut read = body.walk_from(within).into_iter();
+    read.find(|e| field_chain(body, *e).as_deref() == Some(capture) && around(*e))
 }
 
 /// Is `path` the value `capture` names, or a field inside it?

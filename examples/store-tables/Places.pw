@@ -1,0 +1,10 @@
+// The places an address may name. No address outside them is resolved (ADR-0319).
+module Places
+
+type PlaceRow = PlaceRow { id: String, at: Int, name: String }
+
+table Places
+    row     PlaceRow
+    key     id
+    order   at
+    bounded 200

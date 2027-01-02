@@ -150,6 +150,20 @@ impl<'a> Labels<'a> {
         imports: &'a [String],
         summaries: Option<&'a BTreeMap<DefId, Label>>,
     ) -> Labels<'a> {
+        Labels::of_decl_given(sigs, hir, id, body, imports, summaries, None)
+    }
+
+    /// **The same, where the parameter `given` names is given a value of its label**
+    /// (ADR-0483): a view's, whose type says nothing of whose what a page gives it is.
+    pub(crate) fn of_decl_given(
+        sigs: &'a Signatures,
+        hir: &'a crate::hir::Hir,
+        id: crate::hir::DeclId,
+        body: &Body,
+        imports: &'a [String],
+        summaries: Option<&'a BTreeMap<DefId, Label>>,
+        given: Option<(usize, &Label)>,
+    ) -> Labels<'a> {
         let decl = hir.decl(id);
         let module = hir.module_of(id);
         let types = crate::infer::Types::of_decl(sigs, hir, id, body);
@@ -169,6 +183,11 @@ impl<'a> Labels<'a> {
             if let Some(found) = parent.as_ref().and_then(|l| l.bindings.get(&b)) {
                 outer.insert(Binder::Outer(i as u32), found.clone());
             }
+        }
+        if let Some((i, label)) = given
+            && let Some(p) = decl.params.get(i)
+        {
+            outer.insert(Binder::Param(i), (label.clone(), p.span.clone()));
         }
         Labels::with(sigs, decl, body, module, imports, types, outer, summaries)
     }
@@ -335,18 +354,6 @@ impl<'a> Labels<'a> {
                 }
             }
 
-            // A `release(h) { .. }` clause's `h` carries what its resource
-            // acquired.
-            let released: Vec<_> = me.types.lexical().released().collect();
-            for (clause, acquired) in released {
-                let l = me.label(body, acquired);
-                if !l.is_public() {
-                    me.bindings
-                        .entry(Binder::Clause(clause, 0))
-                        .or_insert((l, body.expr_span(clause)));
-                }
-            }
-
             // A stream's parts carry its query's label (ADR-0066).
             let parts: Vec<_> = me.types.lexical().stream_parts().collect();
             for (n, query, _) in parts {
@@ -388,12 +395,26 @@ impl<'a> Labels<'a> {
                 }
             }
 
+            me.conditions = me.conditions_of(body);
+
+            // A `release(h) { .. }` clause's `h` carries what its resource acquired, as
+            // what calls the resource does: which value that is, its conditions decide.
+            let released: Vec<_> = me.types.lexical().released().collect();
+            for (binder, at, acquired) in released {
+                let l = me.value_of_body(body, acquired);
+                if !l.is_public() {
+                    me.bindings
+                        .entry(binder)
+                        .and_modify(|(old, _)| *old = old.join(&l))
+                        .or_insert((l, at));
+                }
+            }
+
             // **An assigned binding carries what it is assigned** (ADR-0129),
             // and the conditions the assignment runs under: `if secret { x =
             // "a" }` makes `x` depend on `secret`. Until 2026-10-02 a binding
             // was labelled by its `let` alone, and `shown = "{token}"` left
             // `shown` public.
-            me.conditions = me.conditions_of(body);
             for &id in &walk {
                 let Expr::Binary {
                     op: BinOp::Assign,
@@ -445,26 +466,26 @@ impl<'a> Labels<'a> {
     /// back is decided there. What calling its declaration carries. Until
     /// ADR-0252 a `return` inside a branch or a loop was left out, and a
     /// helper returning a secret early was public to its callers.
-    pub fn value_of_body(&self, body: &Body) -> Label {
-        let mut early = Vec::new();
-        returns(body, body.root, &mut early);
+    ///
+    /// `made` is where the value is: a body's lines, or a resource's `acquire`.
+    pub fn value_of_body(&self, body: &Body, made: ExprId) -> Label {
         let tried = body
-            .walk()
+            .walk_from(made)
             .into_iter()
             .filter_map(|id| match body.expr(id) {
                 Expr::Try { value } => Some((id, *value)),
                 _ => None,
             });
-        early
-            .into_iter()
-            .chain(tried)
-            .fold(self.label(body, body.root), |acc, (at, value)| {
+        body.returns(made).into_iter().chain(tried).fold(
+            self.label(body, made),
+            |acc, (at, value)| {
                 let l = acc.join(&self.label(body, value));
                 match self.condition(at) {
                     Some((c, _)) => l.join(c),
                     None => l,
                 }
-            })
+            },
+        )
     }
 
     /// The conditions `id` runs under, and the first that contributed.
@@ -481,10 +502,12 @@ impl<'a> Labels<'a> {
             .unwrap_or_default()
     }
 
-    /// Each expression's conditions, from the root down.
+    /// Each expression's conditions, from where the body's work begins down.
     fn conditions_of(&self, body: &Body) -> BTreeMap<ExprId, (Label, ExprId)> {
         let mut out = BTreeMap::new();
-        self.under(body, body.root, &(Label::public(), body.root), &mut out);
+        for at in body.work() {
+            self.under(body, at, &(Label::public(), at), &mut out);
+        }
         out
     }
 
@@ -864,26 +887,6 @@ impl<'a> Labels<'a> {
     }
 }
 
-/// Each `return e` under `id`, outside a function value, whose `return`
-/// leaves the function value and not the body (ADR-0252): the `return`,
-/// and `e`.
-fn returns(body: &Body, id: ExprId, out: &mut Vec<(ExprId, ExprId)>) {
-    match body.expr(id) {
-        Expr::Lambda { .. } => return,
-        Expr::Block { stmts } => {
-            for w in stmts.windows(2) {
-                if matches!(body.expr(w[0]), Expr::Name(n) if n == "return") {
-                    out.push((w[0], w[1]));
-                }
-            }
-        }
-        _ => {}
-    }
-    for c in body.children(id) {
-        returns(body, c, out);
-    }
-}
-
 /// The operands of each `?` in `stmt` that would return from this body: not
 /// one inside a lambda, which returns from the lambda.
 fn tried(body: &Body, stmt: ExprId) -> Vec<ExprId> {
@@ -907,21 +910,6 @@ fn bound_binders(body: &Body, pat: PatternId) -> Vec<(PatternId, Span)> {
     while let Some(p) = stack.pop() {
         match body.pat(p) {
             HPat::Bind { .. } => out.push((p, body.pat_span(p))),
-            HPat::Ctor { args, .. } => stack.extend(args.iter().copied()),
-            HPat::Or(alts) => stack.extend(alts.iter().copied()),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// The names a pattern binds, with their spans.
-pub(crate) fn bound_names(body: &Body, pat: crate::hir::PatternId) -> Vec<(String, Span)> {
-    let mut out = Vec::new();
-    let mut stack = vec![pat];
-    while let Some(p) = stack.pop() {
-        match body.pat(p) {
-            HPat::Bind { name, .. } => out.push((name.clone(), body.pat_span(p))),
             HPat::Ctor { args, .. } => stack.extend(args.iter().copied()),
             HPat::Or(alts) => stack.extend(alts.iter().copied()),
             _ => {}

@@ -1013,6 +1013,18 @@ impl Manifest {
         self.uploads.as_ref()
     }
 
+    /// **The import that inserts a row into `table`**, where the program
+    /// declares it: what a deployment's first rows go in by (ADR-0456).
+    pub fn insert_of(&self, table: &str) -> Option<&str> {
+        self.tables
+            .iter()
+            .find(|declared| declared.name == table)?
+            .functions
+            .iter()
+            .find(|f| f.primitive == Primitive::Insert)
+            .map(|f| f.import.as_str())
+    }
+
     /// Check the trusted startup fixture before taking a writer turn (L7 G2).
     /// Only declared inserts are allowed. Each adapter checks the actual row
     /// through its normal write path, including references at preparation.

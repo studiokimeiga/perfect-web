@@ -66,6 +66,10 @@ import time
 # by any process it starts, each of which inherits the environment's word.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+# And each is a mutation control's, whose browser runs `run_suite.sh` keeps no output of: a fault's
+# run fails by design. Until 2027-01-01 the scripts that run it kept one for each fault, which took
+# all that a CI job's `kept-traces/` may hold, and a recipe after them in the job could keep nothing.
+os.environ["PW_MUTATION_CONTROL"] = "1"
 
 
 def forget_bytecode(mutants) -> list[pathlib.Path]:
@@ -274,7 +278,7 @@ def explain(out=None):
 #
 # **Only a baseline's.** A mutant's browser run fails by design, once per
 # mutant and hundreds to a shard, and its trace says nothing that the kill
-# does not: they would swamp the artifact. `explain()` is called where the
+# does not: they would swamp the artifact (so `run_suite.sh` keeps none of them). `explain()` is called where the
 # baseline is red, before any mutant has run, and where a script stops at a
 # mutant's producer it refused (292 calls on train-11; the fourteen after no
 # red baseline's usual words are named in `tests/test_mutation_baseline.py`),

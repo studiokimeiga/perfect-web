@@ -65,6 +65,41 @@ test("a speculation module that does not load sends the press unspeculated, and 
   }
 });
 
+// ADR-0217, amended 2026-12-31: the document holds no query's value, so what a
+// handler captures of another query is what its element has. Until then a press
+// that speculated on one stopped there, and the page showed nothing of it.
+test("a handler of two queries is given the speculated one, and keeps what its element has of the other", () => {
+  const button = { dataset: { pwCaptures: JSON.stringify({ k: { count: 2 }, n: 9, other: { count: 3, name: "a" } }) } };
+  const event = (id, captures, renames) => ({ part: "event", id, owner: 4, captures, renames });
+  const actual = vm.runInNewContext(
+    `${source("const renderer = (() => {", "// --- end of the browser's renderer")}
+    ${source("function regionValues(", "/** The addresses of a loop's instances")}
+    ${source("function showRegions(", "/** What is typed in. */")}
+    ${source("/** The index key for a \`PartAddress\`", "/**\n * **An attribute a change reaches**")}
+    ({ showRegions })`,
+    {
+      TextEncoder, PW_SERVER: false, PW_LINKS: true, PW_MATCH: true, PW_VIEWS: true, PW_DIALOGS: true,
+      PW_PLANS: false, PW_GRAPHS: false, TEMPLATES: {}, signals: [],
+      index: new Map([["t/|e4", { element: button }]]),
+      parts: {
+        schema: "t", parts: [{ id: 7, owner: 4 }],
+        regions: { 7: [event(7, ["k.count", "other.count", "other.name"], { k: "bag" }), event(8, ["n"], {})] },
+      },
+      setAttributeAt: (_address, op) => { button.dataset.pwCaptures = op.value.replaceAll("&quot;", '"'); },
+    },
+  );
+  const region = [{ kind: "captures", part: 7 }];
+  const shown = (binding, value) => {
+    actual.showRegions({ regions: { bag: region, other: region } }, binding, [{ value }]);
+    return JSON.parse(button.dataset.pwCaptures);
+  };
+  assert.deepEqual(shown("bag", { count: 5 }), { k: { count: 5 }, n: 9, other: { count: 3, name: "a" } });
+  // And the other's, with the first still as it was speculated.
+  assert.deepEqual(shown("other", { count: 8, name: "b" }), { k: { count: 5 }, n: 9, other: { count: 8, name: "b" } });
+  // A field that the speculated value has not is missing, and not what it was.
+  assert.throws(() => shown("bag", {}), /bag\.count/);
+});
+
 function settlement() {
   const load = deferred();
   const states = new Map([

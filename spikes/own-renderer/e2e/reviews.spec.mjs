@@ -12,6 +12,7 @@
 // run at once on one host do not change what another reads.
 import { expect, test } from "@playwright/test";
 import { REVIEWS_PORTS } from "../host-metadata.mjs";
+import { delivered } from "./store-desk.mjs";
 
 test.use({
   baseURL: async ({}, use, testInfo) => {
@@ -71,7 +72,7 @@ test("a delivered order's store is rated once, and its page shows the review", a
   // Placed, nothing to rate yet.
   await expect(page.locator("#rate-links")).toHaveCount(0);
   // The kitchen delivers it, and the open page is told, unreloaded.
-  expect((await page.request.post("/bench/order?status=delivered")).ok()).toBe(true);
+  expect(await delivered(page.request)).toBe(true);
   await expect(page.locator("#order-status")).toHaveText("Delivered.");
   const rate = page.getByRole("link", { name: "Rate Blue Bottle" });
   await expect(rate).toBeVisible();
@@ -123,7 +124,7 @@ test("another reader's open store page is told of a rating, unreloaded", async (
   const [rater, reader] = await Promise.all([mine.newPage(), theirs.newPage()]);
   await signUp(rater, handle(testInfo, "harbor"));
   await ordered(rater, "48", "Drip Coffee");
-  expect((await rater.request.post("/bench/order?status=delivered")).ok()).toBe(true);
+  expect(await delivered(rater.request)).toBe(true);
   await ready(reader, "/stores/48");
   const words = `Warm and quick ${testInfo.project.name} ${Date.now()}`;
   await expect(reader.locator("#reviews li", { hasText: words })).toHaveCount(0);

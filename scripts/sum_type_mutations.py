@@ -150,11 +150,36 @@ MUTANTS = [
         '                true => format!("{}.value[{k}]", val(*scrutinee)),',
         '                true => format!("{}.value", val(*scrutinee)),',
     ),
+    # ADR-0485: a case whose WIT case has no payload, `Ok(())`.
+    (
+        "nothing is a payload its case does not have",
+        WASM,
+        "            (Some(p), None) if matches!(self.held.get(&p), Some(Held::Nothing)) => {}\n",
+        "",
+    ),
+    (
+        "a name given nothing is bound to nothing",
+        WASM,
+        "                    self.held.insert(*b, Held::Nothing);\n",
+        "                    let _ = b;\n",
+    ),
+    (
+        "a module writes nothing as a payload",
+        JS,
+        "                    Some(p) if self.types.get(p) == Some(&Type::Unit) => &None,\n",
+        "",
+    ),
     (
         "a union of one case is written as a record",
         WIT,
         "            && !variants.is_empty()",
         "            && variants.len() > 1",
+    ),
+    (
+        "a refusal writes a type as the compiler holds it",
+        LOWER,
+        "        Type::Function(params, result) => format!(\"fn({}) -> {}\", all(params), one(result)),\n",
+        "        Type::Function(..) => format!(\"{ty:?}\"),\n",
     ),
 ]
 

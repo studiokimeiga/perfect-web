@@ -128,3 +128,8 @@ it. Built by [ADR-0395](ADR-0395-owned-tables.md):
    or an unknown predicate refuses the invocation before its component
    runs. The deployment's Rust predicates (`identity.rs`'s `holds`) keep
    working until each is rewritten with a body.
+
+## Amended, 2026-12-31: a guarded query read as a member
+
+`{shop.staff}` runs the query `staff` as `staff(shop)` does, and was told
+nothing. PW6926 is asked of it too (ADR-0048, amended).

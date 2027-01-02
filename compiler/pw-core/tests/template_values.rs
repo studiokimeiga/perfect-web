@@ -104,7 +104,7 @@ fn a_computed_hole_checks_and_does_not_build() {
     for markup in [
         "<p>{n + 1}</p>",
         "<p>{mk().a}</p>",
-        "<p title={\"lit\"}>x</p>",
+        "<p title={n + 1}>x</p>",
         "<button type=\"button\" disabled={!b}>x</button>",
         // And a condition, since ADR-0229.
         "{#if !b}<p>x</p>{/if}",
@@ -154,8 +154,9 @@ fn a_directive_other_than_on_does_not_build() {
             "{e}"
         ),
     }
-    // An XML namespace is part of an attribute's name.
-    let src = view("<p xml:lang={s}>x</p>");
+    // An XML namespace is part of an attribute's name, in a drawing: HTML has no
+    // `xml:lang` (ADR-0471).
+    let src = view("<svg xml:lang={s}><path d=\"M0 0\" /></svg>");
     assert!(reported(&src).is_empty());
     if let Err(e) = pw_core::build::build(&units(&src)) {
         panic!("{e}");

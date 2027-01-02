@@ -40,9 +40,13 @@ fn clean(markup: &str) {
 fn a_template_writes_no_script() {
     one("<script>{msg}</script>", "PW5023 `<script>` is code");
     one("<script>go()</script>", "PW5023 `<script>` is code");
-    // HTML ends a name at a space, so these are that element.
-    one("<script .x>go()</script>", "PW5023 `<script>` is code");
-    one("<script\n.x>{msg}</script>", "PW5023 `<script>` is code");
+    // HTML ends a name at a space, so these are that element. What stands
+    // after the space is no attribute, and is told first (ADR-0469).
+    one("<script id=a>{msg}</script>", "PW5023 `<script>` is code");
+    one(
+        "<script\n.x>{msg}</script>",
+        "PW0001 expected an attribute's name",
+    );
     clean("<p>{msg}</p>");
 }
 
@@ -51,7 +55,9 @@ fn a_template_writes_no_inline_handler() {
     // An attribute of its own to HTML, whatever is written before it.
     for before in ["x- ", "x: ", "x| ", "x -", "x - ", "on: "] {
         let found = reported(&format!("<button {before}onclick={{msg}}>go</button>"));
-        let code = |t: &String| t.starts_with("PW5023 `onclick` is code");
+        let code = |t: &String| {
+            t.starts_with("PW5023 `onclick` is code") || t.starts_with("PW0001 expected an attr")
+        };
         assert!(found.iter().any(code), "{before}\n{found:#?}");
     }
     one(

@@ -30,6 +30,7 @@ WIT = ROOT / "compiler/pw-core/src/wit.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
 TYPES = ROOT / "compiler/pw-core/src/values.rs"
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 GRAMMAR = ROOT / "compiler/pw-syntax/src/grammar.rs"
@@ -53,8 +54,8 @@ MUTANTS = [
     (
         "a name a lambda binds is read from outside",
         TEMPLATE,
-        "            Some(crate::lexical::Binder::Pattern(p)) => !inner.contains(&p),\n",
-        "            Some(crate::lexical::Binder::Pattern(_)) => true,\n",
+        "            Some(b) => !own.contains(&b),\n",
+        "            Some(_) => true,\n",
     ),
     (
         "a view that contains itself computes",
@@ -165,9 +166,9 @@ MUTANTS = [
     ),
     (
         "a module a path starts with is a term",
-        CHECK,
-        "                if wildcards.contains(&nid) || heads.contains(&nid) {\n",
-        "                if wildcards.contains(&nid) {\n",
+        NAMES,
+        "                if !module_shaped {\n",
+        "                if true || !module_shaped {\n",
     ),
     (
         "an inferred `Int` has no type",
@@ -192,6 +193,18 @@ MUTANTS = [
         SERVER,
         '            .chain(plan["derived"].as_array().into_iter().flatten())\n',
         "",
+    ),
+    (
+        "a part that does not compile is said to have no body",
+        COMPONENT,
+        "            (None, Some(_)) if world.derived.is_some() => {\n",
+        "            (None, Some(_)) if world.derived.is_some() && p.worlds.is_empty() => {\n",
+    ),
+    (
+        "a part is refused for what another part cannot do",
+        COMPONENT,
+        "            .filter(|r| r.of == world.declaration && r.derived == world.derived)\n",
+        "            .filter(|r| r.of == world.declaration)\n",
     ),
 ]
 

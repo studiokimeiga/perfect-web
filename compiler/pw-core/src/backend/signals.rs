@@ -95,7 +95,8 @@ fn first_value(
     let (unit, decl_id) = instance.origin;
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
-    let name = &instance.name;
+    // As its author wrote it: a composed view's is `open~2` in the template.
+    let name = instance.name.split('~').next().unwrap_or_default();
     let body = hir.body(
         decl.body
             .ok_or_else(|| format!("`{name}` is held by no body"))?,
@@ -117,14 +118,33 @@ fn first_value(
         Lowering::Lowered(t) => t,
         other => return Err(format!("`{name}`'s type: {}", describe(&other))),
     };
-    let export = format!("{page}.signal.{name}");
-    let function = match lower::pure_expr_as(
+    // A parameter that the page is asked for with has no value at build.
+    let lexical = crate::lexical::Lexical::build_in(hir, decl_id);
+    let read = |e| lexical.as_ref().and_then(|l| l.binder(e));
+    let asked = body
+        .walk_from(instance.init)
+        .into_iter()
+        .find_map(|e| match read(e) {
+            Some(crate::lexical::Binder::Param(i)) => decl
+                .params
+                .get(i)
+                .filter(|p| !instance.given.contains_key(&p.name)),
+            _ => None,
+        });
+    if let Some(p) = asked {
+        return Err(format!(
+            "`{name}`'s first value is written when the page is built, and `{}` is not known \
+             until the page is asked for",
+            p.name
+        ));
+    }
+    let export = format!("{page}.signal.{}", instance.name);
+    let function = match lower::pure_expr_given(
         cx,
-        unit,
-        decl_id,
+        instance.origin,
         instance.init,
-        &[],
-        Some(&ty),
+        &instance.given,
+        &ty,
         &export,
         span,
     ) {

@@ -1,18 +1,18 @@
 ADR-0465 - the tests an app's author writes
 
 produced by: just e14-author-tests
-commit: 33b930f9b5fda82304140dfea3ffe3328c25f9d2
+commit: 0e8af77410b70f21a63acf4ea8b4cc4b92454709
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the words, read (compiler/pw-syntax/src/grammar.rs)
 
+test grammar::tests::a_field_or_a_parameter_named_test_goes_on_a_clauses_next_line ... ok
 test grammar::tests::a_tables_private_field_may_be_named_test ... ok
 test grammar::tests::a_test_is_a_declaration_of_its_own ... ok
 test grammar::tests::a_test_is_inside_no_other_declaration ... ok
-test grammar::tests::a_test_is_named_by_a_plain_sentence ... ok
 test grammar::tests::a_test_with_no_body_is_refused_once_and_the_file_goes_on ... ok
+test grammar::tests::a_test_is_named_by_a_plain_sentence ... ok
 test grammar::tests::a_value_named_expect_is_read_before_the_words_that_follow_a_value ... ok
-test grammar::tests::a_field_or_a_parameter_named_test_goes_on_a_clauses_next_line ... ok
 test grammar::tests::an_expect_outside_a_test_is_said_to_be_one ... ok
 test grammar::tests::a_test_declares_nothing ... ok
 test grammar::tests::a_test_named_by_no_string_is_told_once_how_it_is_named ... ok
@@ -20,20 +20,21 @@ test grammar::tests::an_expect_written_another_way_is_told_as_a_comparison ... o
 test grammar::tests::test_and_expect_name_whatever_a_program_likes ... ok
 test grammar::tests::what_stands_between_a_tests_name_and_its_braces_is_told_once ... ok
 test grammar::tests::nothing_follows_an_expect_on_its_line ... ok
-test result: ok. 116 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 117 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 == the rules, PW71xx (compiler/pw-core/tests/author_tests.rs)
 
-test what_is_expected_holds_or_does_not ... ok
+test a_test_that_expects_nothing_is_refused_at_its_name ... ok
 test a_function_may_drop_a_bool ... ok
 test an_expect_in_a_function_value_is_refused_and_counts_for_the_test ... ok
-test a_test_that_expects_nothing_is_refused_at_its_name ... ok
+test what_is_expected_holds_or_does_not ... ok
 test what_a_producer_is_given_has_no_test_in_it ... ok
 test a_sentence_is_one_tests ... ok
 test a_test_that_expects_something_is_clean ... ok
 test a_test_has_no_answer_to_leave_with ... ok
+test markup_in_a_test_is_refused_where_it_is ... ok
 test a_bool_a_test_works_out_and_drops_is_refused ... ok
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.17s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.95s
 
 == the runner (runtime/pw-test)
 
@@ -44,7 +45,7 @@ test shown::tests::a_value_not_of_its_types_shape_is_shown_as_it_came ... ok
 test shown::tests::a_value_is_written_as_the_program_writes_it ... ok
 test run::tests::a_test_is_given_what_the_server_gives_a_call ... ok
 test run::tests::a_server_does_not_admit_a_tests_component ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
 == the command, through the binaries (compiler/pw-cli/tests/author_tests.rs)
 
@@ -54,25 +55,26 @@ test a_program_the_compiler_refuses_has_no_test_run ... ok
 test a_build_is_the_same_with_tests_and_without ... ok
 test a_test_not_run_for_what_it_calls_names_the_line_there ... ok
 test a_test_that_fails_says_where_what_came_and_what_should_have ... ok
-test a_test_that_performs_an_effect_is_not_run ... ok
 test a_name_with_a_line_break_in_it_prints_no_line_of_its_own ... ok
-test a_run_leaves_nothing_behind ... ok
 test a_test_that_reaches_no_expect_checked_nothing ... ok
-test a_test_that_reaches_what_it_is_not_given_is_not_run ... ok
 test a_run_whose_tests_all_pass_ends_with_0_and_says_how_many ... ok
+test a_test_that_performs_an_effect_is_not_run ... ok
+test a_run_leaves_nothing_behind ... ok
+test a_test_that_reaches_what_it_is_not_given_is_not_run ... ok
 test a_pass_says_which_expects_it_did_not_reach ... ok
-test a_test_that_stops_or_never_ends_is_told_as_stopped ... ok
+test a_result_with_nothing_in_it_is_compared ... ok
 test a_side_with_no_type_of_its_own_is_written_on_the_right ... ok
 test one_expect_missed_in_a_loop_is_told_once_with_how_often ... ok
-test money_is_compared ... ok
 test the_guide_shows_what_a_run_prints ... ok
 test what_a_host_runs_is_not_run_however_it_is_reached ... ok
-test without_its_runner_no_test_ran_and_none_passed ... ok
 test what_is_not_run_is_said_in_the_programs_words ... ok
-test a_run_of_no_test_ends_with_2 ... ok
+test a_test_that_stops_or_never_ends_is_told_as_stopped ... ok
+test money_is_compared ... ok
 test the_example_with_tests_passes_them ... ok
+test without_its_runner_no_test_ran_and_none_passed ... ok
+test a_run_of_no_test_ends_with_2 ... ok
 test what_each_emit_command_makes_is_the_same_with_tests_and_without ... ok
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.62s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.06s
 
 == pw test examples/tested
 
@@ -87,71 +89,81 @@ examples/tested/guests.pw
 
 == mutation controls (scripts/author_tests_mutations.py)
 
-baseline of run.rs: 31 passed, 0 failed
-baseline of testing.rs: 33 passed, 0 failed
-baseline of grammar.rs: 116 passed, 0 failed
-a failing test is reported as passing: KILLED (6 of 31 tests fail)
-a test that stopped is reported as passing: KILLED (1 of 31 tests fail)
-a test that reached no `expect` is reported as passing: KILLED (1 of 31 tests fail)
-a test that could not be compiled is reported as passing: KILLED (6 of 31 tests fail)
-an `expect` that was not reached is not said: KILLED (1 of 31 tests fail)
-one `expect` compiled twice is said to be unreached: KILLED (1 of 31 tests fail)
-any outcome is counted a pass: KILLED (14 of 31 tests fail)
-no tests ran is a success: KILLED (1 of 31 tests fail)
-a filter that matches nothing is a success: KILLED (1 of 31 tests fail)
-a run with a miss ends with 0: KILLED (14 of 31 tests fail)
-`--only` picks every test: KILLED (1 of 31 tests fail)
-what the runner answers is dropped: KILLED (14 of 24 tests fail)
-a runner that was killed is a success: KILLED (1 of 24 tests fail)
-a run that did not happen is a success: KILLED (2 of 24 tests fail)
-a refused program is a success: KILLED (1 of 24 tests fail)
-the tests of a refused program are run: KILLED (1 of 24 tests fail)
-an option there is none of is taken for a path: KILLED (1 of 24 tests fail)
-what a run wrote is left behind: KILLED (1 of 24 tests fail)
-`==` holds of any two values: KILLED (6 of 31 tests fail)
-`!=` is read as `==`: KILLED (5 of 31 tests fail)
-an ordering always holds: KILLED (2 of 31 tests fail)
-a `Bool` always holds: KILLED (1 of 31 tests fail)
-how often it was missed is not counted: KILLED (1 of 31 tests fail)
-the last `expect` reached is not said: KILLED (1 of 31 tests fail)
-a missed `expect` is said to have passed: KILLED (1 of 31 tests fail)
+baseline of run.rs: 32 passed, 0 failed
+baseline of testing.rs: 35 passed, 0 failed
+baseline of grammar.rs: 117 passed, 0 failed
+a failing test is reported as passing: KILLED (7 of 32 tests fail)
+a test that stopped is reported as passing: KILLED (1 of 32 tests fail)
+a test that reached no `expect` is reported as passing: KILLED (1 of 32 tests fail)
+a test that could not be compiled is reported as passing: KILLED (6 of 32 tests fail)
+an `expect` that was not reached is not said: KILLED (1 of 32 tests fail)
+one `expect` compiled twice is said to be unreached: KILLED (1 of 32 tests fail)
+any outcome is counted a pass: KILLED (15 of 32 tests fail)
+no tests ran is a success: KILLED (1 of 32 tests fail)
+a filter that matches nothing is a success: KILLED (1 of 32 tests fail)
+a run with a miss ends with 0: KILLED (15 of 32 tests fail)
+`--only` picks every test: KILLED (1 of 32 tests fail)
+what the runner answers is dropped: KILLED (15 of 25 tests fail)
+a runner that was killed is a success: KILLED (1 of 25 tests fail)
+a run that did not happen is a success: KILLED (2 of 25 tests fail)
+a refused program is a success: KILLED (1 of 25 tests fail)
+the tests of a refused program are run: KILLED (1 of 25 tests fail)
+an option there is none of is taken for a path: KILLED (1 of 25 tests fail)
+what a run wrote is left behind: KILLED (1 of 25 tests fail)
+`==` holds of any two values: KILLED (7 of 32 tests fail)
+`!=` is read as `==`: KILLED (5 of 32 tests fail)
+an ordering always holds: KILLED (2 of 32 tests fail)
+a `Bool` always holds: KILLED (1 of 32 tests fail)
+how often it was missed is not counted: KILLED (1 of 32 tests fail)
+the last `expect` reached is not said: KILLED (1 of 32 tests fail)
+a missed `expect` is said to have passed: KILLED (1 of 32 tests fail)
 a test is given more than the app's server gives a call: KILLED (1 of 7 tests fail)
 a list is the same as one it begins: KILLED (1 of 7 tests fail)
 what is not a number is the same as itself: KILLED (1 of 7 tests fail)
 a space at a string's end is not seen: KILLED (1 of 7 tests fail)
-a line is told as the one after it: KILLED (10 of 33 tests fail)
-a miss is told on the lines its name has: KILLED (1 of 31 tests fail)
-a test that performs an effect is run: KILLED (2 of 33 tests fail)
-a query is run as a function: KILLED (2 of 33 tests fail)
-a resource is run as a function: KILLED (1 of 33 tests fail)
-a predicate is not told as one: KILLED (1 of 33 tests fail)
-a query a function reads is not seen: KILLED (1 of 33 tests fail)
-what a function cannot do is told of the test's file: KILLED (1 of 33 tests fail)
-an opaque type that is given another is not compared: KILLED (1 of 33 tests fail)
-a run compares what it cannot be handed: KILLED (1 of 33 tests fail)
-a side with no type of its own is not told where to go: KILLED (1 of 24 tests fail)
-an ordering is given to the host without its answer: KILLED (6 of 24 tests fail)
-no rule of tests is asked: KILLED (5 of 9 tests fail)
-a test that expects nothing is taken: KILLED (1 of 9 tests fail)
-an `expect` in a function value is taken: KILLED (1 of 9 tests fail)
-two tests of one name are taken: KILLED (1 of 9 tests fail)
-a `Bool` a test drops is taken: KILLED (1 of 9 tests fail)
-a `Bool` dropped before a block's end is taken: KILLED (1 of 9 tests fail)
-a `return` in a test is taken: KILLED (1 of 9 tests fail)
-a `?` in a test is taken: KILLED (1 of 9 tests fail)
-a value left uncompared is taken: KILLED (1 of 9 tests fail)
-`expect` is no keyword in a test: KILLED (10 of 116 tests fail)
-what follows a test is still in it: KILLED (1 of 116 tests fail)
-`test` begins a declaration wherever it is written: KILLED (2 of 116 tests fail)
-a value named `expect` is no value before `as`: KILLED (1 of 116 tests fail)
-a value named `expect` is no value before a clause: KILLED (1 of 116 tests fail)
-what follows an `expect` on its line is dropped: KILLED (1 of 116 tests fail)
-a test may declare what its module then has: KILLED (1 of 116 tests fail)
-a test may be in a function: KILLED (1 of 116 tests fail)
-`expect a = b` is taken: KILLED (1 of 116 tests fail)
-a test may be named by nothing, or by a value: KILLED (1 of 116 tests fail)
-a build is made of the program with its tests: KILLED (1 of 9 tests fail)
-a part of a build is made of a file with its tests: KILLED (1 of 24 tests fail)
-what a test holds is in what is built: KILLED (1 of 9 tests fail)
-63 of 63 mutants killed
+a line is told as the one after it: KILLED (10 of 35 tests fail)
+a miss is told on the lines its name has: KILLED (1 of 32 tests fail)
+a test that performs an effect is run: KILLED (2 of 35 tests fail)
+a query is run as a function: KILLED (2 of 35 tests fail)
+a resource is run as a function: KILLED (1 of 35 tests fail)
+a predicate is not told as one: KILLED (1 of 35 tests fail)
+a query a function reads is not seen: KILLED (1 of 35 tests fail)
+what a function cannot do is told of the test's file: KILLED (1 of 35 tests fail)
+an opaque type that is given another is not compared: KILLED (1 of 35 tests fail)
+a run compares what it cannot be handed: KILLED (1 of 35 tests fail)
+a result with nothing in it is not compared: KILLED (1 of 35 tests fail)
+a unit anywhere in such a result is compared: KILLED (1 of 35 tests fail)
+a side with no type of its own is not told where to go: KILLED (1 of 25 tests fail)
+an ordering is given to the host without its answer: KILLED (6 of 25 tests fail)
+no rule of tests is asked: KILLED (5 of 10 tests fail)
+a test that expects nothing is taken: KILLED (1 of 10 tests fail)
+an `expect` in a function value is taken: KILLED (1 of 10 tests fail)
+two tests of one name are taken: KILLED (1 of 10 tests fail)
+a `Bool` a test drops is taken: KILLED (1 of 10 tests fail)
+a `Bool` dropped before a block's end is taken: KILLED (1 of 10 tests fail)
+a `return` in a test is taken: KILLED (1 of 10 tests fail)
+a `?` in a test is taken: KILLED (1 of 10 tests fail)
+a value left uncompared is taken: KILLED (1 of 10 tests fail)
+`expect` is no keyword in a test: KILLED (10 of 117 tests fail)
+what follows a test is still in it: KILLED (1 of 117 tests fail)
+`test` begins a declaration wherever it is written: KILLED (1 of 117 tests fail)
+a value named `expect` is no value before `as`: KILLED (1 of 117 tests fail)
+a value named `expect` is no value before a clause: KILLED (1 of 117 tests fail)
+what follows an `expect` on its line is dropped: KILLED (2 of 117 tests fail)
+a test may declare what its module then has: KILLED (1 of 117 tests fail)
+a test may be in a function: KILLED (1 of 117 tests fail)
+`expect a = b` is taken: KILLED (1 of 117 tests fail)
+a test may be named by nothing, or by a value: KILLED (1 of 117 tests fail)
+a test's own help gives way to another language's habit: KILLED (1 of 117 tests fail)
+a test that holds markup is told to write a view: KILLED (1 of 10 tests fail)
+two of markup compared in a test are told of braces: KILLED (1 of 10 tests fail)
+an attribute's `=` in an `expect` is told as a comparison: KILLED (1 of 117 tests fail)
+the `=` of a `===` is told as a name's: KILLED (1 of 117 tests fail)
+what follows a `===` is another statement: KILLED (1 of 117 tests fail)
+a help repeats what the language does not read: KILLED (1 of 117 tests fail)
+a test is named by its quotes and what follows them: KILLED (1 of 117 tests fail)
+a build is made of the program with its tests: KILLED (1 of 10 tests fail)
+a part of a build is made of a file with its tests: KILLED (1 of 25 tests fail)
+what a test holds is in what is built: KILLED (1 of 10 tests fail)
+73 of 73 mutants killed
 memory bound: no process was stopped

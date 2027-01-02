@@ -42,6 +42,75 @@ derived them.
 
 ## Mistakes a TypeScript developer makes first
 
+### What you write in React, by habit
+
+Much of what a React or Svelte program is made of is written another way in
+Pleris. The compiler refuses most of it where you write it, and its help says
+what to write there:
+
+```pw fails=PW0030
+module counter
+
+page Counter() {
+    route "/counter"
+
+    const [count, setCount] = useState(0)
+
+    view {
+        <title>Counter</title>
+        <p>{count}</p>
+    }
+}
+```
+
+```text pw-check
+error: [PW0030] two statements on one line are separated by `;`
+ --> counter.pw:6:11
+  |
+6 |     const [count, setCount] = useState(0)
+  |           ^ two statements on one line are separated by `;`
+  |
+  = help: write `signal count: Int = 0` in the page, and `count = count + 1` in a handler
+```
+
+The message is about the first thing the compiler could not read, so read the
+help first. These are the ones you will meet soonest:
+
+| You write | Pleris writes |
+|---|---|
+| `const x = 1` | `let x = 1` |
+| `useState(0)` | `signal count: Int = 0` |
+| `useEffect(..)` | nothing: what the view shows follows its signals |
+| `function add(a, b) { .. }` | `fn add(a: Int, b: Int) -> Int { a + b }` |
+| `function App() { return .. }` | `view App() { .. }` |
+| `props.name` | a parameter, `view Card(name: String)` |
+| `className="big"` | `class="big"` |
+| `htmlFor="name"` | `for="name"` |
+| `onClick={..}`, `@click`, `(click)` | `on:press={() => ..}` |
+| `{open && <p>Hello</p>}` | `{#if open} .. {/if}` |
+| `{names.map(..)}` | `{#each names as name (name)} .. {/each}` |
+| `open ? 1 : 2` | `if open { 1 } else { 2 }` |
+| `a === b` | `==` |
+| a template literal | `"Hello {name}"` |
+| `null` | `None` |
+| `fetch(..)` | a `query` to read data, a `command` to change it |
+| `string`, `number`, `boolean` | `String`, `Int`, `Bool` |
+
+The help is an example, so it has names of its own. A name your program
+declares is never taken for one of these: a function you call `fetch` is
+yours.
+
+An attribute is one HTML gives its element, whatever the framework it comes
+from. So `className`, `key` and `v-if` are refused, and so is a name mistyped:
+`<img scr="/a.png">` is told to write `src`. An attribute of your own begins
+with `data-`, as `data-row="3"`. In an icon copied from a React program,
+`strokeWidth` is told SVG's own name, `stroke-width`.
+
+Markup is no value here. An `if` chooses between two texts, as
+`<p>{if open { "Open" } else { "Shut" }}</p>`, and `{#if open} .. {:else} .. {/if}`
+chooses between two pieces of markup. A line of a view that is no markup, such as
+`"Hello"`, is refused too: write `<p>Hello</p>`.
+
 ### `&&` and `||`
 
 Pleris writes `&` and `|`:

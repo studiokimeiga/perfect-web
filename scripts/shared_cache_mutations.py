@@ -26,8 +26,8 @@ MUTANTS = [
     (
         "a declaration's own parameters are not read",
         CHECK,
-        "                    if let Some(given) = given_label(sigs, sig) {\n",
-        "                    if let Some(given) = None::<Given> {\n",
+        "                    let given = given_label(sigs, sig);\n",
+        "                    let given = given_label(sigs, sig).filter(|_| false);\n",
     ),
     (
         "a reader's value keyed by the reader is shareable",
@@ -38,7 +38,7 @@ MUTANTS = [
     (
         "PW5001 reads the declared label only",
         CHECK,
-        "    let held = label.join(&reads.observed(def));\n",
+        "    let held = label.join(&reads.cached(def));\n",
         "    let held = label.clone();\n",
     ),
     (
@@ -50,8 +50,8 @@ MUTANTS = [
     (
         "PW5004 does not read what the declaration observes",
         CHECK,
-        "    let label = label_of(decl).join(&read).join(&reads.observed(def));\n",
-        "    let label = label_of(decl).join(&read);\n",
+        "        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.cached(def));\n",
+        "        declaration_label(hir, declared_labels, inference, at, decl);\n",
     ),
 ]
 

@@ -348,6 +348,40 @@ fn what_a_host_does_not_compute_is_refused_by_name() {
     assert_eq!(plan_of(&b, "t.P~ui").derived.len(), 1);
 }
 
+/// Until 2026-12-31 a part whose function did not compile was said to have no body: the check
+/// and the build passed, and the page asked for a component that nothing had written.
+#[test]
+fn a_part_that_does_not_compile_fails_the_build() {
+    let mut files =
+        page("<p>{held(post.likes)}</p><p>{shown(post.pinned)}</p><p>{later(post.likes)}</p>");
+    let (_, app) = files.last_mut().expect("the page's module");
+    app.push_str(
+        "\ntype Holds = Holds { f: fn(Int) -> Int }\n\
+         fn same(n: Int) -> Int !{} { n }\n\
+         fn held(n: Int) -> Int !{} {\n    let h = Holds { f: same }\n    h.f(n)\n}\n\
+         fn later(n: Int) -> Int !{} { todo }\n",
+    );
+    let refused = refused(&files);
+    let told: Vec<&str> = refused.lines().collect();
+    let [held, later] = told.as_slice() else {
+        panic!("one line for each part that does not compile: {told:#?}");
+    };
+    for (told, part, why) in [
+        (held, "derived_0", "receiver lowering"),
+        (later, "derived_2", "a `todo` body"),
+    ] {
+        assert!(
+            told.starts_with(&format!("`t.P~ui.{part}`: did not lower: ")),
+            "{told}"
+        );
+        assert!(told.contains(why), "{told}");
+    }
+    assert!(
+        !held.contains("todo") && !later.contains("receiver"),
+        "{told:#?}"
+    );
+}
+
 #[test]
 fn a_view_that_contains_itself_computes_nothing_yet_and_a_speculated_value_is_computed() {
     // A view that contains itself is an instance made at run time, whose

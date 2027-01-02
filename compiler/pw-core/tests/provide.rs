@@ -525,3 +525,26 @@ fn the_marko_adapter_refuses_what_it_does_not_model() {
         .expect("rendered");
     assert!(counter.contains("<let/count=0>"), "{counter}");
 }
+
+/// Two messages were written on one line of the source, with the spaces that
+/// once began the next: `provide name =        value`.
+#[test]
+fn a_message_is_read_as_one_sentence() {
+    for (src, code) in [
+        ("module t\n\nsignal shown: Bool = false\n", "PW5306"),
+        (
+            "module t\n\nview V(name: String) {\n    <textarea value={name}></textarea>\n}\n",
+            "PW5036",
+        ),
+    ] {
+        let found = check_sources(&[("t.pw".to_string(), src.to_string())]);
+        let found: Vec<_> = found.into_iter().flat_map(|(_, ds)| ds).collect();
+        assert!(found.iter().any(|d| d.code == code), "{found:?}");
+        for d in found {
+            let helps = d.repairs.into_iter().map(|r| r.description);
+            for said in helps.chain(d.explanation).chain([d.message]) {
+                assert!(!said.contains("    "), "{said}");
+            }
+        }
+    }
+}

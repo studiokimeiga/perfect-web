@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 
 use crate::codes;
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
-use crate::hir::{DeclKind, Expr, Hir, Node};
+use crate::hir::{Attr, AttrValue, Body, DeclKind, Expr, Hir, Node, NodeId};
 
 /// The heads an upload states, each once.
 const CLAUSES: [&str; 6] = [
@@ -191,17 +191,27 @@ pub fn check(hirs: &[&Hir], unit: usize) -> Vec<Diagnostic> {
     malformed(hir, &mut out);
     taken(hirs, unit, &mut out);
     overlapping(hirs, unit, &mut out);
-    // Every upload's route, its other clauses aside: a form posting to one
-    // whose limits are malformed is PW5601's to report, not this one's.
-    let routes: Vec<String> = hirs
+    forms(hir, &routes(hirs), &mut out);
+    out
+}
+
+/// What is told of a form given its `action` by the use of a view (ADR-0482).
+pub(crate) fn forms_given(hirs: &[&Hir], given: &Hir) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    forms(given, &routes(hirs), &mut out);
+    out
+}
+
+/// Every upload's route, its other clauses aside: a form posting to one whose limits are
+/// malformed is PW5601's to report, not PW5603's.
+pub(crate) fn routes(hirs: &[&Hir]) -> Vec<String> {
+    let routes = hirs
         .iter()
         .flat_map(|hir| hir.all_decls())
         .filter(|(_, d)| d.kind == DeclKind::Upload)
         .filter_map(|(_, d)| d.policy("route").map(|p| unquoted(&p.value).to_string()))
-        .filter(|r| literal_path(r))
-        .collect();
-    forms(hir, &routes, &mut out);
-    out
+        .filter(|r| literal_path(r));
+    routes.collect()
 }
 
 const MALFORMED_WHY: &str = "An upload states where a form posts a file, where what is committed \
@@ -436,7 +446,7 @@ fn taken(hirs: &[&Hir], unit: usize, out: &mut Vec<Diagnostic>) {
     for (u, hir) in hirs.iter().enumerate() {
         for (_, decl) in hir.all_decls() {
             if decl.kind == DeclKind::Page
-                && let Some(route) = crate::routes::declared_route(hir, decl)
+                && let Some(route) = crate::routes::declared_route(decl)
             {
                 let span = decl
                     .policy("route")
@@ -522,11 +532,36 @@ fn taken(hirs: &[&Hir], unit: usize, out: &mut Vec<Diagnostic>) {
 }
 
 /// A static attribute's value, without its quotes.
-fn static_attr<'a>(attrs: &'a [crate::hir::Attr], name: &str) -> Option<&'a str> {
+fn static_attr<'a>(attrs: &'a [Attr], name: &str) -> Option<&'a str> {
     attrs
         .iter()
         .find(|a| a.name == name)
         .and_then(|a| a.value.text())
+}
+
+/// How many files a form sends.
+fn files(body: &Body, children: &[NodeId]) -> usize {
+    let sends = |c: &NodeId| {
+        matches!(body.node(*c), Node::Element { tag, attrs, .. }
+            if tag == "input" && static_attr(attrs, "type") == Some("file"))
+    };
+    body.walk_markup(children)
+        .iter()
+        .filter(|c| sends(c))
+        .count()
+}
+
+/// Whether what a form says of itself is that it sends a file, and so is held to PW5603
+/// where it is written.
+pub(crate) fn sends_a_file(
+    body: &Body,
+    attrs: &[Attr],
+    children: &[NodeId],
+    uploads: &[String],
+) -> bool {
+    files(body, children) > 0
+        || static_attr(attrs, "enctype").is_some()
+        || static_attr(attrs, "action").is_some_and(|a| uploads.iter().any(|u| u == a))
 }
 
 fn forms(hir: &Hir, uploads: &[String], out: &mut Vec<Diagnostic>) {
@@ -549,39 +584,33 @@ fn forms(hir: &Hir, uploads: &[String], out: &mut Vec<Diagnostic>) {
             else {
                 continue;
             };
-            if tag != "form" {
+            if tag != "form" || !sends_a_file(body, attrs, children, uploads) {
                 continue;
             }
-            let files = body
-                .walk_markup(children)
-                .into_iter()
-                .filter(|c| {
-                    matches!(body.node(*c), Node::Element { tag, attrs, .. }
-                        if tag == "input" && static_attr(attrs, "type") == Some("file"))
-                })
-                .count();
-            let action = static_attr(attrs, "action");
-            let enctype = static_attr(attrs, "enctype");
-            let to_upload = action.and_then(|a| uploads.iter().find(|u| u.as_str() == a));
-            if files == 0 && enctype.is_none() && to_upload.is_none() {
-                continue;
-            }
+            let files = files(body, children);
             let span = attrs
                 .iter()
                 .find(|a| a.name == "action")
                 .map_or_else(|| hir.decl_span(id), |a| a.span.clone());
             let mut faults = Vec::new();
-            if to_upload.is_none() {
-                faults.push(match action {
-                    Some(a) => format!("posts to `{a}`, which no upload declares"),
-                    None => "states no `action`".to_string(),
-                });
+            // What a value decides is not known here, whatever it is.
+            let given = |name: &str| {
+                let has = |a: &Attr| a.name == name && matches!(a.value, AttrValue::Expr(_));
+                let said = || format!("is given its `{name}`, where an upload's is written in it");
+                attrs.iter().any(has).then(said)
+            };
+            match static_attr(attrs, "action") {
+                Some(a) if uploads.iter().any(|u| u == a) => {}
+                Some(a) => faults.push(format!("posts to `{a}`, which no upload declares")),
+                None => {
+                    faults.push(given("action").unwrap_or_else(|| "states no `action`".to_string()))
+                }
             }
-            if !static_attr(attrs, "method").is_some_and(|m| m.eq_ignore_ascii_case("post")) {
-                faults.push("is not `method=\"post\"`".to_string());
-            }
-            if !enctype.is_some_and(|e| e.eq_ignore_ascii_case("multipart/form-data")) {
-                faults.push("is not `enctype=\"multipart/form-data\"`".to_string());
+            for (name, sent) in [("method", "post"), ("enctype", "multipart/form-data")] {
+                if !static_attr(attrs, name).is_some_and(|s| s.eq_ignore_ascii_case(sent)) {
+                    faults
+                        .push(given(name).unwrap_or_else(|| format!("is not `{name}=\"{sent}\"`")));
+                }
             }
             if files != 1 {
                 faults.push(format!("sends {files} files, where an upload is one"));

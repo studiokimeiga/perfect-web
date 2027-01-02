@@ -168,3 +168,8 @@ Charter §15.4 and §15.6 test 10.
     patch writes, so it is the next decision. *Settled by ADR-0159.*
 - **The page does not show availability before the press.** `MenuItem` has
   no `available` field, and nothing emits `InventoryChanged` (§15.1, §15.2).
+
+## Amended, 2026-12-31: a command read as a member
+
+`{shop.wipe}` runs the command `wipe` as `wipe(shop)` does, and was told
+nothing. PW0339 is asked of it too (ADR-0048, amended).

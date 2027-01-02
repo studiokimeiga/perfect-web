@@ -722,6 +722,51 @@ fn rooted_effect_inference_sees_member_reads_and_function_values() {
     assert_eq!(reported(&named), one("PW0401", "browser.offsetWidth"));
 }
 
+/// A painter's `draw` is its own work (ADR-0473), and the walk of a body reads that. What runs at
+/// another time has a root of its own, and only [`Inference::infer_rooted`] reads it: an optimistic
+/// transition, in the browser before its command is answered, and a handler, when it is pressed.
+///
+/// [`Inference::infer_rooted`]: pw_core::effects::Inference::infer_rooted
+#[test]
+fn a_root_that_runs_at_another_time_is_charged_its_member_reads_and_function_values() {
+    let moved = |transition: &str| {
+        reading(&format!(
+            "event Changed(id: Int)\n\nquery Shown(id: Int) -> Item\n    \
+             invalidates_on Changed(id)\n{{ Item {{ name: \"a\" }} }}\n\n\
+             fn named(i: Item, s: String) -> Item !{{}} {{ Item {{ name: s }} }}\n\n\
+             fn held<T>(i: Item, f: T) -> Item !{{}} {{ i }}\n\n\
+             command Put(id: Int) -> () !{{}}\n    requires Anyone\n    emits Changed(id)\n    \
+             optimistic Shown(id) as i => {transition}\n{{ () }}"
+        ))
+    };
+    let pressed = |work: &str| {
+        reading(&format!(
+            "query Shown() -> Item {{ Item {{ name: \"a\" }} }}\n\n\
+             fn held<T>(f: T) -> String !{{}} {{ \"b\" }}\n\n\
+             page P() {{\n    route \"/p\"\n    signal s: String = \"\"\n    \
+             let i = query Shown()\n    view {{\n        <title>t</title>\n        \
+             <main><button type=\"button\" on:press={{() => s = {work}}}>a</button></main>\n    \
+             }}\n}}"
+        ))
+    };
+    for right in [
+        moved("named(i, i.name)"),
+        moved("held(i, named)"),
+        pressed("i.name"),
+        pressed("held(1)"),
+    ] {
+        assert_eq!(reported(&right), NOTHING, "{right}");
+    }
+    for (wrong, code, at) in [
+        (moved("named(i, i.label)"), "PW0330", "named(i, i.label)"),
+        (moved("held(i, label)"), "PW0330", "held(i, label)"),
+        (pressed("i.label"), "PW5005", "i.label"),
+        (pressed("held(label)"), "PW5005", "label"),
+    ] {
+        assert_eq!(reported(&wrong), one(code, at), "{wrong}");
+    }
+}
+
 #[test]
 fn a_computed_receiver_is_never_resolved_by_its_members_spelling() {
     let src = "module t\n\nimport List\n\ntype Item = Item { name: String }\ntype Other = Other {}\n\nfn label(o: Other) -> String !{ database.read<Other> }\n    host \"shop:data/other#label\"\n\nfn same<T>(x: T) -> T !{} { x }\n\nfn field(i: Item) -> String !{} { same(i).name }\n";

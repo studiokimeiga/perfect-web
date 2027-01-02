@@ -57,6 +57,7 @@ use crate::effects::Inference;
 use crate::hir::{DeclKind, Expr, Hir};
 use crate::ontology::Ontology;
 use crate::placement::{Demand, solve};
+use crate::privacy::Label;
 use crate::resolve::Workspace;
 use crate::signatures::Signatures;
 
@@ -1348,30 +1349,32 @@ fn component_calls(
             .map(|(name, _)| name),
     );
 
+    let named = paths
+        .iter()
+        .filter(|path| !path.is_empty())
+        .filter_map(|path| {
+            // The COMPONENT of that name, preferentially.
+            //
+            // `store.page` declares `query Store` and imports `domain.Store`, and
+            // the general resolver tries the type namespace first — which is how
+            // `docs/RISK_QUEUE.md` recorded every page dependency resolving to a
+            // record definition. Here the question is specifically "which component
+            // does this call", so the module-qualified form is tried first and the
+            // general resolution is the fallback.
+            let qualified = if path.contains('.') {
+                None
+            } else {
+                hir.module_of(id)
+                    .map(|m| format!("{m}.{path}"))
+                    .and_then(|q| inference.resolved_from(unit, &q))
+                    .filter(|d| components.contains_key(d))
+            };
+            qualified.or_else(|| inference.resolved_from(unit, path))
+        });
+    // And each that it runs as a member of its receiver, `order.total`, which no path names.
+    let members = inference.members_run(unit, body).into_values();
     let mut out = Vec::new();
-    for path in paths {
-        if path.is_empty() {
-            continue;
-        }
-        // The COMPONENT of that name, preferentially.
-        //
-        // `store.page` declares `query Store` and imports `domain.Store`, and
-        // the general resolver tries the type namespace first — which is how
-        // `docs/RISK_QUEUE.md` recorded every page dependency resolving to a
-        // record definition. Here the question is specifically "which component
-        // does this call", so the module-qualified form is tried first and the
-        // general resolution is the fallback.
-        let qualified = if path.contains('.') {
-            None
-        } else {
-            hir.module_of(id)
-                .map(|m| format!("{m}.{path}"))
-                .and_then(|q| inference.resolved_from(unit, &q))
-                .filter(|d| components.contains_key(d))
-        };
-        let Some(def) = qualified.or_else(|| inference.resolved_from(unit, &path)) else {
-            continue;
-        };
+    for def in named.chain(members.filter_map(|(_, run)| run)) {
         // Itself is not a dependency: a recursive query does not import its
         // own export, and recording it would make every host wire a component
         // to itself.
@@ -1505,6 +1508,8 @@ fn contracts_with_privacy(
     // capture, asked here about a signature: one boundary-transfer analysis,
     // two policies over it.
     let type_facts = crate::boundary::TypeFacts::build(hirs, sigs);
+    // How private each page is, which what it computes is.
+    let mut pages_hold: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
 
     // Every type the program declares, for resolving a capability's argument.
     // A misspelled `database.read<Stroes>` must be refused here rather than
@@ -1719,8 +1724,11 @@ fn contracts_with_privacy(
                 effects: effects.clone(),
                 label: crate::check::declaration_label(hir, labels, inference, unit, decl)
                     .join(&privacy.holds(def)),
-                declared: crate::check::declared_world(hir, decl),
+                declared: crate::check::declared_world(decl),
             };
+            if decl.kind == DeclKind::Page {
+                pages_hold.insert(def, demand.label.clone());
+            }
             // A `Blocked` effect leaves this EMPTY, and empty is the contract's
             // existing word for "no node may run this". The host refuses it
             // everywhere, which is what "contract generation is Blocked" means
@@ -1775,7 +1783,11 @@ fn contracts_with_privacy(
             // Every executable declaration, including UI, has one resolved
             // signature. Do not re-resolve the same written annotations here.
             let binding = match sigs.by_def(crate::resolve::DefId { unit, decl: id.0 }) {
-                Some(signature) => crate::binding::binding_support(signature, &type_facts),
+                Some(signature) => crate::binding::binding_support(
+                    signature,
+                    &type_facts,
+                    &privacy.makes(def, decl),
+                ),
                 None => crate::binding::BindingSupport {
                     local: crate::binding::LocalSupport::Direct,
                     remote: crate::binding::RemoteSupport::Undetermined {
@@ -1838,7 +1850,11 @@ fn contracts_with_privacy(
             kind: "derived".to_string(),
             binding: crate::binding::BindingSupport {
                 local: crate::binding::LocalSupport::Direct,
-                remote: crate::binding::remote_support(&d.interface(), &type_facts),
+                remote: crate::binding::remote_support(
+                    &d.interface(),
+                    &type_facts,
+                    pages_hold.get(&d.page).unwrap_or(&Label::public()),
+                ),
             },
             component: Some(crate::wit::component_export(&d.component_id, &name)),
         }];

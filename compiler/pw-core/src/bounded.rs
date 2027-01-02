@@ -27,8 +27,7 @@
 //!
 //! Each half is read off what the effect walk already recorded (ADR-0022):
 //! which call performs `database.read<R>` and which declaration it calls
-//! (`Inferred::calls`), which callback a call sits in
-//! (`effects::callbacks`), and which binding each name means (`lexical`).
+//! (`Inferred::calls`), and which binding each name means (`lexical`).
 //! What is new is small: which parameters of a declaration key a source read
 //! inside it, which a callable applies to a list's elements, and which a
 //! recursion passes a part of to itself again.
@@ -455,6 +454,12 @@ impl<'p, 'i> Reads<'p, 'i> {
         if wanted(b) {
             return Some(b);
         }
+        // What a `release` is given is what its `acquire` made (ADR-0251).
+        if let Some((_, _, made)) = cx.lexical.released().find(|(h, ..)| *h == b) {
+            return std::iter::once(made)
+                .chain(cx.body.returns(made).into_iter().map(|(_, value)| value))
+                .find_map(|e| self.depends(cx, e, wanted, elements, seen));
+        }
         let Binder::Pattern(p) = b else {
             return None;
         };
@@ -505,36 +510,7 @@ impl<'p, 'i> Reads<'p, 'i> {
         let body = cx.body;
         let mut out = Vec::new();
         let mut seen: BTreeSet<ExprId> = BTreeSet::new();
-        // Written as an argument: the callbacks the walk reads
-        // (`effects::callbacks`).
-        for (lambda, handed) in crate::effects::callbacks(body, body.root) {
-            let Some(called) = cx.calls.get(&handed.call) else {
-                continue;
-            };
-            let Some(applied) = self.applies.get(&called.callee) else {
-                continue;
-            };
-            let Some(given) = self.given(cx, handed.call) else {
-                continue;
-            };
-            let Some(param) = given.iter().position(|g| *g == Some(lambda)) else {
-                continue;
-            };
-            let Some(list) = applied.get(&param) else {
-                continue;
-            };
-            let collection = list.and_then(|i| given.get(i).copied().flatten());
-            if seen.insert(lambda) {
-                out.push(Self::callback(
-                    cx,
-                    lambda,
-                    handed.call,
-                    &handed.to,
-                    collection,
-                ));
-            }
-        }
-        // Bound by a `let`, then passed.
+        // Written as an argument, or bound by a `let` and passed.
         for c in &cx.performed.calls {
             let Some(applied) = self.applies.get(&c.callee) else {
                 continue;
@@ -1053,7 +1029,7 @@ impl<'p, 'i> Reads<'p, 'i> {
             Some(sig) => sig.definition,
             None => self.inference.resolved_from(cx.unit, &path)?,
         };
-        (self.decl_of(def).kind == DeclKind::Fn).then_some(def)
+        matches!(self.decl_of(def).kind, DeclKind::Fn | DeclKind::Resource).then_some(def)
     }
 
     /// The text of `span` in `src`, or nothing where it is not there.
@@ -1572,8 +1548,9 @@ impl<'p, 'i> Reads<'p, 'i> {
                 let Some(policy) = decl.policy("set") else {
                     continue;
                 };
-                if decl.kind != DeclKind::Fn {
-                    // PW5105's: a clause on a declaration it is not for.
+                // PW5105's, a clause on a declaration it is not for, and PW0335's, one
+                // given no value.
+                if decl.kind != DeclKind::Fn || policy.value.trim().is_empty() {
                     continue;
                 }
                 let def = Self::def(unit, id);

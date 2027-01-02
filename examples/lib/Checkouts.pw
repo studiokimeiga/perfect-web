@@ -1,0 +1,80 @@
+// **What a checkout reads and writes** (tracks `order-total` and `scheduled-orders`): each
+// store's fees, the promo codes, the reader's cart by store, and what they chose. The total
+// is `store.checkout`'s.
+
+module Checkouts
+
+import Stores
+import Carts
+import Orders
+import domain.{ StoreId, CartLine, Money, USD, Rate, Tip, FundedBy }
+import capability.{ User, UserId }
+import clock.{ Instant }
+
+// **A store's fee schedule** (DoorDash's delivery, service and small-order
+// fees; the store's sales tax).
+type FeeSchedule = FeeSchedule {
+    delivery_fee: Money<USD>,
+    service_rate: Rate,
+    service_min: Money<USD>,
+    service_max: Money<USD>,
+    small_order_under: Money<USD>,
+    small_order_fee: Money<USD>,
+    tax_rate: Rate,
+    tax_delivery: Bool,
+    tax_service: Bool,
+}
+
+type FeesOf = FeesOf { store: StoreId, fees: FeeSchedule }
+
+// **What a promo code takes off**: a percent of its store's subtotal,
+// rounded toward zero, or an amount.
+type PromoOff =
+    | PercentOff(Rate)
+    | AmountOff(Money<USD>)
+
+// **A promo code**: one store's, at least a subtotal, until an instant, once
+// per user.
+type Promo = Promo {
+    code: String,
+    store: StoreId,
+    off: PromoOff,
+    min_subtotal: Money<USD>,
+    expires: Instant,
+    funded_by: FundedBy,
+}
+
+// A code, and whether the reader has used it.
+type PromoFound = PromoFound { promo: Promo, used: Bool }
+
+// **A store's lines in a cart.**
+type CartPart = CartPart { store: StoreId, lines: List<CartLine> }
+
+// **What the reader chose at checkout**: a tip, and the code applied; and
+// (track `scheduled-orders`) the time the order is for, none for as soon as
+// possible.
+type Chosen = Chosen { tip: Tip, promo: Option<String>, when: Option<Instant> }
+
+fn fees_of_stores(stores: List<StoreId>) -> List<FeesOf> !{ database.read<Stores> }
+    host "store:data/fees#for-stores"
+
+// The reader's cart, each store's lines, in the order the cart lists them.
+fn parts_of_cart(reader: User<UserId>) -> List<CartPart> !{ database.read<Carts>, database.read<Stores> }
+    host "store:data/checkout#parts"
+
+fn chosen_by(reader: User<UserId>) -> Chosen !{ database.read<Carts> }
+    host "store:data/checkout#chosen"
+
+fn promo_named(reader: User<UserId>, code: String) -> Option<PromoFound> !{ database.read<Stores>, database.read<Orders> }
+    host "store:data/promos#find"
+
+fn set_tip(reader: User<UserId>, tip: Tip) -> Chosen !{ database.write<Carts> }
+    host "store:data/checkout#set-tip"
+
+fn set_promo(reader: User<UserId>, code: Option<String>) -> Chosen !{ database.write<Carts> }
+    host "store:data/checkout#set-promo"
+
+// **The time the reader chose, none for as soon as possible**, as their
+// other choices are set.
+fn set_time(reader: User<UserId>, when: Option<Instant>) -> Chosen !{ database.write<Carts> }
+    host "store:data/checkout#set-time"

@@ -1,0 +1,9 @@
+// When a store is open each week: `Hours.WeeklyPeriod`, one row each.
+module OpenPeriods
+import domain.{ StoreId }
+
+type OpenPeriod = OpenPeriod { store: StoreId, weekday: Int, opens: Int, closes: Int }
+
+table OpenPeriods
+    row OpenPeriod
+    key store, weekday, opens

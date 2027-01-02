@@ -46,8 +46,8 @@ MUTANTS = [
     (
         "a label with `for` is read as one that wraps",
         CHECK,
-        "    if attrs.iter().any(|a| a.name.eq_ignore_ascii_case(\"for\")) {\n        let target",
-        "    if attrs.iter().any(|a| a.name.eq_ignore_ascii_case(\"for\")) && false {\n        let target",
+        "    if let Some(a) = attrs.iter().find(names).or_else(meant) {\n        let target",
+        "    if let Some(a) = attrs.iter().find(names).or_else(meant).filter(|_| false) {\n        let target",
     ),
     (
         "a label that wraps its control names nothing",

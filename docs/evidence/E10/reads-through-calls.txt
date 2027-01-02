@@ -1,26 +1,66 @@
 ADR-0118 - what a declaration reads, it reads through what it calls
 
 produced by: just e10-reads-through-calls
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 9d7a6f3d5ca4c5830c155a6a65b6420e067697cb
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == reads through calls (compiler/pw-core/tests/reads_through_calls.rs)
 
-test a_session_its_keyword_alone_declares_is_read_through_a_relay ... ok
 test a_contract_is_as_private_as_what_its_component_reads ... ok
+test a_page_holds_what_a_view_of_another_module_shows ... ok
+test a_session_its_keyword_alone_declares_is_read_through_a_relay ... ok
+test a_page_names_the_view_that_shows_a_readers_value ... ok
+test a_message_names_nothing_that_brings_no_label ... ok
+test a_message_names_what_brings_the_label_it_is_about ... ok
+test a_contract_is_as_private_as_what_its_page_shows ... ok
 test a_shared_cache_reads_through_a_helper ... ok
+test a_secret_that_a_materialization_keeps_is_its_pages ... ok
 test a_shared_page_reads_through_a_public_query ... ok
+test a_secret_that_a_query_uses_is_not_shown ... ok
 test a_shared_fragment_is_as_private_as_what_its_dependency_reads ... ok
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.89s
+test a_pages_shared_cache_is_judged_wherever_it_says_so ... ok
+test a_shared_cache_is_keyed_by_a_tenant_whatever_shows_its_value ... ok
+test a_member_read_is_the_member_its_receiver_has ... ok
+test a_page_served_to_everyone_asks_nothing_in_what_it_shows ... ok
+test a_command_that_a_button_sends_is_no_read_of_its_page ... ok
+test a_tag_names_a_view_beside_another_thing_of_its_name ... ok
+test a_page_holds_what_the_views_it_uses_show has been running for over 60 seconds
+test a_page_holds_what_the_views_it_uses_show ... ok
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 67.73s
 
 == mutation controls (scripts/reads_through_calls_mutations.py)
 
-baseline: 5 passed, 0 failed
-a read's own reads are not followed: KILLED (3 of 5 tests fail)
-a read's declared label is not joined: KILLED (1 of 5 tests fail)
-a command's reads are its caller's: KILLED (1 of 5 tests fail)
-PW5101 reads declarations only: KILLED (1 of 5 tests fail)
-a secret a query uses is its value: KILLED (1 of 5 tests fail)
-5 of 5 mutants killed
+baseline: 19 passed, 0 failed
+a read's own reads are not followed: KILLED (6 of 19 tests fail)
+a read's declared label is not joined: KILLED (9 of 19 tests fail)
+a command's reads are its caller's: KILLED (3 of 19 tests fail)
+PW5101 reads declarations only: KILLED (1 of 19 tests fail)
+a secret a query uses is its value: KILLED (6 of 19 tests fail)
+a view a body uses is no read of it: KILLED (9 of 19 tests fail)
+a tag names whatever has its name first: KILLED (1 of 19 tests fail)
+and what a view renders at its top: KILLED (1 of 19 tests fail)
+and the prop that its handler keeps: KILLED (1 of 19 tests fail)
+a page does not read its layout: KILLED (7 of 19 tests fail)
+a command that a button sends is a read: KILLED (2 of 19 tests fail)
+a command's keyword labels the page with its button: KILLED (1 of 19 tests fail)
+a secret that a query uses is shown by its page: KILLED (4 of 19 tests fail)
+PW5004 asks it of all that is observed, and leaves a secret's page to PW5001: KILLED (2 of 19 tests fail)
+what a materialization's body makes is public: KILLED (1 of 19 tests fail)
+a command that a button sends is named: KILLED (1 of 19 tests fail)
+a member function read as a member is no call: KILLED (1 of 19 tests fail)
+what a field holds is taken for the function of its name: KILLED (1 of 19 tests fail)
+a query is named for the secret that it uses: KILLED (1 of 19 tests fail)
+a secret that a view shows is the view's alone: KILLED (1 of 19 tests fail)
+a message names the first source, whatever it brings: KILLED (3 of 19 tests fail)
+and says that it brings all that the page holds: KILLED (1 of 19 tests fail)
+PW5002 names the first source, whatever it brings: KILLED (1 of 19 tests fail)
+PW5002 names a source once for each label it brings: KILLED (1 of 19 tests fail)
+a layout is not named: KILLED (2 of 19 tests fail)
+a view is not named: KILLED (3 of 19 tests fail)
+a view that shows what a keyword alone labels brings nothing: KILLED (3 of 19 tests fail)
+a call in the markup is named by the binding before it: KILLED (1 of 19 tests fail)
+a predicate is asked in the page's own markup alone: KILLED (1 of 19 tests fail)
+and not in its layout: KILLED (1 of 19 tests fail)
+a predicate a view asks is said to be the page's: KILLED (1 of 19 tests fail)
+31 of 31 mutants killed
 memory bound: no process was stopped

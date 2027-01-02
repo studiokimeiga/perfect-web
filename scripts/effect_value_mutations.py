@@ -27,7 +27,7 @@ MUTANTS = [
     (
         "a function named as a value is not counted",
         EFFECTS,
-        "        self.value_effects(unit, body, body.root, types, &mut out, reads);\n",
+        "            self.value_effects(unit, body, at, types, &mut found, reads.as_deref_mut());\n",
         "",
     ),
     (

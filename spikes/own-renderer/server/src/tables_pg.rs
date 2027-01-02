@@ -121,16 +121,24 @@ impl TablesPg {
         build: &std::path::Path,
         database: &Database,
     ) -> Result<Option<TablesPg>, String> {
-        let path = build.join("contracts.json");
-        let contracts = std::fs::read_to_string(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))
-            .and_then(|text| {
-                ComponentContract::from_json(&text).map_err(|e| format!("contracts.json: {e}"))
-            })?;
-        if !tables::imports_tables(&contracts) {
-            return Ok(None);
+        match tables::contracts_with_tables(build)? {
+            Some(contracts) => TablesPg::from_build(build, &contracts, database).map(Some),
+            None => Ok(None),
         }
-        TablesPg::from_build(build, &contracts, database).map(Some)
+    }
+
+    /// The deployment's first rows, once in this database's life (ADR-0456).
+    pub(crate) fn first_rows(&self, first: &crate::first_rows::FirstRows) -> Result<bool, String> {
+        first.put(
+            self.tables.host_tables(),
+            |rows| self.tables.seed_once(rows),
+            |e| match e {
+                pw_table_postgres::Error::Conflict { table, .. } => {
+                    format!("`{table}` has a row by one's key already")
+                }
+                other => format!("{other:?}"),
+            },
+        )
     }
 
     /// **The layer for a build whose contracts import its tables**, on
@@ -603,12 +611,23 @@ impl PgStaging<'_> {
             hash: actor.hash(),
             lifetimes: lifetimes_of(&actor.lifetimes()),
             expected: admitted_as(actor),
+            until: data::locks_end(),
         };
         let command = self
             .layer
             .tables
             .begin_fenced_for(fence, self.work)
-            .map_err(|e| format!("session authority changed before commit: {e:?}"))?;
+            .map_err(|e| {
+                // Said here, as no command is open to say it. A wait that ran
+                // out is one to run again only for a caller that bounds them
+                // all (`Server::command_serialized`).
+                self.conflicted = match e {
+                    pw_table_postgres::Error::Serialization(_) => true,
+                    pw_table_postgres::Error::Locked(_) => data::locks_end().is_some(),
+                    _ => false,
+                };
+                format!("session authority changed before commit: {e:?}")
+            })?;
         *self.turn.get_mut() = Turn::Open(command);
         self.actor = Some(actor.clone());
         Ok(())
@@ -723,7 +742,9 @@ impl Staged for PgStaging<'_> {
     }
 
     /// A command that writes nothing, or answers a declared error, is held
-    /// to its reader's session again, in its transaction.
+    /// to its reader's session again, in its transaction. Where the database
+    /// could not serialize that, its `COMMIT` was never sent: it is known to
+    /// have kept nothing.
     fn revalidate(&mut self) -> Result<(), String> {
         if self.authorization == Authorization::Failed {
             return Err("command session authority was not acquired".into());
@@ -732,10 +753,13 @@ impl Staged for PgStaging<'_> {
             Some(actor) if actor.has_no_session() => {
                 actor.ensure_local_current().map_err(String::from)
             }
-            Some(_) => self
-                .command()?
-                .revalidate()
-                .map_err(|e| format!("session authority changed before commit: {e:?}")),
+            Some(_) => {
+                let held = self.command()?.revalidate();
+                if let Err(pw_table_postgres::Error::Serialization(_)) = &held {
+                    self.refused = true;
+                }
+                held.map_err(|e| format!("session authority changed before commit: {e:?}"))
+            }
             None => Ok(()),
         }
     }

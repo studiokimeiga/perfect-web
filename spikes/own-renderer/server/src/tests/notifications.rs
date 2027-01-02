@@ -16,11 +16,13 @@ fn shown(s: &Server, session: &str, page: &str) -> String {
     visible(&html)
 }
 
-/// What a document was sent since it was served, as the text it writes.
-fn told(s: &Server, doc: &Doc) -> String {
+/// **All that a document was sent** since it was served: the text it writes, and each
+/// change whole, a row put in among them. Until 2026-12-27 it was the text of what was
+/// replaced alone, so that nothing of another's was in it said nothing of rows.
+pub(super) fn told(s: &Server, doc: &Doc) -> String {
     sets_of(s, doc)
         .iter()
-        .map(|set| visible(&written(set)))
+        .map(|set| format!("{}\n{set:?}", visible(&written(set))))
         .collect::<Vec<_>>()
         .join("\n")
 }

@@ -317,7 +317,7 @@ impl<'a> Types<'a> {
         // A `release(h) { .. }` clause's `h` is what its resource's
         // `acquire { .. }` produced, its success where it can fail.
         let released: Vec<_> = types.lexical.released().collect();
-        for (clause, acquired) in released {
+        for (binder, _, acquired) in released {
             let last = match body.expr(acquired) {
                 Expr::Block { stmts } => stmts.last().copied(),
                 _ => Some(acquired),
@@ -330,7 +330,7 @@ impl<'a> Types<'a> {
                 _ => Some(t),
             };
             if let Some(v) = value {
-                types.bindings.insert(Binder::Clause(clause, 0), v);
+                types.bindings.insert(binder, v);
             }
         }
         let parts: Vec<_> = types.lexical.stream_parts().collect();
@@ -824,6 +824,23 @@ impl<'a> Types<'a> {
                 None => MemberRead::Unknown,
             },
         })
+    }
+
+    /// **Does `id`, a `.name` read, run a declaration** (ADR-0048)? `v.f` runs `f(v)`; a field
+    /// is data, which a document or a row holds, and no other member is.
+    pub(crate) fn runs_a_member(&self, body: &Body, id: ExprId) -> bool {
+        match self.member_read(body, id) {
+            Some(MemberRead::Member(Some(sig))) => self.sigs.property_receiver(sig).is_some(),
+            _ => false,
+        }
+    }
+
+    /// Does any link of the chain `id` run one: the `.shown` of `item.shown.name`?
+    pub(crate) fn runs_a_member_in(&self, body: &Body, id: ExprId) -> bool {
+        let Expr::Field { base, .. } = body.expr(id) else {
+            return false;
+        };
+        self.runs_a_member(body, id) || self.runs_a_member_in(body, *base)
     }
 
     /// **Each member read in `body` whose receiver's type nothing states**

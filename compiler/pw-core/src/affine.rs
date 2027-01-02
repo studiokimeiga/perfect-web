@@ -238,7 +238,11 @@ fn released_clauses(
             matched: None,
         });
     }
-    for (clause, acquire) in types.lexical().released() {
+    for (binder, _, acquire) in types.lexical().released() {
+        // A declaration's own are above.
+        let Binder::Clause(clause, 0) = binder else {
+            continue;
+        };
         let Some(ty) = acquires(body, sigs, types, acquire) else {
             continue;
         };
@@ -255,7 +259,7 @@ fn released_clauses(
             continue;
         };
         out.push(Acquired {
-            binder: Binder::Clause(clause, 0),
+            binder,
             name,
             ty,
             span: body.expr_span(block),
@@ -273,11 +277,10 @@ fn released_clauses(
 /// What an `acquire` clause acquires: `T` of a call under it whose row
 /// declares `resource.acquire<T>`.
 fn acquires(body: &Body, sigs: &Signatures, types: &Types<'_>, root: ExprId) -> Option<String> {
+    let callees = body.callees();
     body.walk_from(root).into_iter().find_map(|e| {
-        let Expr::Call { callee, .. } = body.expr(e) else {
-            return None;
-        };
-        signature_of(sigs, types, body, *callee)?
+        let callee = run_by(body, types, &callees, e)?;
+        signature_of(sigs, types, body, callee)?
             .effects
             .iter()
             .find_map(|x| type_argument(x, "resource.acquire"))
@@ -334,11 +337,11 @@ fn acquisitions<'a>(
         .flat_map(|p| body.children(*p).into_iter().map(move |c| (c, *p)))
         .collect();
     let (mut owned, mut unheld) = (Vec::<Acquired>::new(), Vec::new());
+    let callees = body.callees();
     for &id in reached {
-        let Expr::Call { callee, .. } = body.expr(id) else {
-            continue;
-        };
-        let Some(sig) = signature_of(sigs, types, body, *callee) else {
+        let Some(sig) = run_by(body, types, &callees, id)
+            .and_then(|callee| signature_of(sigs, types, body, callee))
+        else {
             continue;
         };
         let Some(ty) = sig
@@ -541,16 +544,10 @@ impl Holding<'_, '_> {
         // `Some(..)` puts it back in one.
         let mut carrying = self.carried;
         loop {
+            if let Some(holder) = self.clause(at) {
+                return holder;
+            }
             let Some(&p) = self.parents.get(&at) else {
-                // A `resource`'s `acquire` clause: the resource holds its
-                // value, and its `release` clause ends it (ADR-0251).
-                // Another clause's value nothing reads.
-                if self.resource.contains(&at) {
-                    return Holder::Kept;
-                }
-                if at != body.root {
-                    return Holder::Nothing(Dropped::Clause(body.expr_span(at)));
-                }
                 // The body's value.
                 return self.given(at);
             };
@@ -558,28 +555,12 @@ impl Holding<'_, '_> {
                 Expr::Block { stmts } => {
                     let i = stmts.iter().position(|s| *s == at).unwrap_or(0);
                     let before = i.checked_sub(1).map(|j| body.expr(stmts[j]));
-                    // `acquire { .. }`: the resource holds the value, and its
-                    // `release` clause ends it.
-                    if matches!(before, Some(Expr::Name(n)) if n == "acquire")
-                        && matches!(body.expr(at), Expr::Block { .. })
-                    {
-                        return Holder::Kept;
-                    }
-                    // `release(h) { .. }`, a statement's clause: what its
-                    // block ends in nothing reads (ADR-0251), as a
-                    // declaration's `release` clause's.
-                    if matches!(before, Some(Expr::Call { callee, .. })
-                        if matches!(body.expr(*callee), Expr::Name(n) if n == "release"))
-                        && matches!(body.expr(at), Expr::Block { .. })
-                    {
-                        return Holder::Nothing(Dropped::Clause(body.expr_span(at)));
-                    }
                     // `return e`: the value of the function the `return` is
                     // in.
                     if matches!(before, Some(Expr::Name(n)) if n == "return") {
                         return match self.enclosing_lambda(p) {
                             Some(l) => Holder::Nothing(Dropped::Returned(body.expr_span(l))),
-                            None => self.given(at),
+                            None => self.given_back(at),
                         };
                     }
                     if i + 1 < stmts.len() {
@@ -635,10 +616,12 @@ impl Holding<'_, '_> {
                 Expr::For { .. } => {
                     return Holder::Nothing(Dropped::Statement(body.expr_span(at)));
                 }
-                // `Database.begin().commit()`: the receiver of a call.
+                // `Database.begin().commit()`: the receiver of a call; and
+                // `Database.begin().ended`, which runs `ended` of it.
                 Expr::Field { base, .. } if *base == at => {
                     return match self.parents.get(&p).map(|c| (*c, body.expr(*c))) {
                         Some((c, Expr::Call { callee, .. })) if *callee == p => self.taken(c, p),
+                        _ if self.types.runs_a_member(body, p) => self.taken(p, p),
                         _ => Holder::Nothing(Dropped::Contained(body.expr_span(p))),
                     };
                 }
@@ -647,6 +630,42 @@ impl Holding<'_, '_> {
                 _ => return Holder::Nothing(Dropped::Contained(body.expr_span(p))),
             }
             at = p;
+        }
+    }
+
+    /// What holds the value of a clause's block (ADR-0251): an `acquire`'s its resource,
+    /// whose `release` clause ends it; another's nothing. None where `at` is no clause.
+    fn clause(&self, at: ExprId) -> Option<Holder> {
+        if self.resource.contains(&at) {
+            return Some(Holder::Kept);
+        }
+        let around = |e: ExprId| self.parents.get(&e).copied();
+        let statement = |e: ExprId| is_resource(self.body, e);
+        let other = match around(at) {
+            None => at != self.body.root,
+            Some(p) => {
+                matches!(self.body.expr(at), Expr::Block { .. }) && around(p).is_some_and(statement)
+            }
+        };
+        other.then(|| Holder::Nothing(Dropped::Clause(self.body.expr_span(at))))
+    }
+
+    /// The value of a `return`, given by what the `return` is in: the nearest clause, or
+    /// the declaration. One that stands in a component's `resource` and in none of its
+    /// clauses is no one's ([`Body::returns`]).
+    fn given_back(&self, at: ExprId) -> Holder {
+        let mut root = at;
+        loop {
+            if let Some(holder) = self.clause(root) {
+                return holder;
+            }
+            match self.parents.get(&root) {
+                Some(&p) if is_resource(self.body, p) => {
+                    return Holder::Nothing(Dropped::Statement(self.body.expr_span(at)));
+                }
+                Some(&p) => root = p,
+                None => return self.given(at),
+            }
         }
     }
 
@@ -841,23 +860,25 @@ fn releases_of<'a>(
     reached: &[ExprId],
 ) -> (Vec<Span>, Vec<(Span, String)>) {
     let (mut out, mut given) = (Vec::new(), Vec::new());
+    let callees = body.callees();
     for &id in reached {
-        let Expr::Call { callee, args } = body.expr(id) else {
+        let Some(callee) = run_by(body, types, &callees, id) else {
             continue;
         };
-        // Either `tx.commit()` — the value is the receiver — or
-        // `Database.commit(tx)`, where it is an argument.
-        let receiver = matches!(body.expr(*callee), Expr::Field { base, .. }
+        // Either `tx.commit()` or `tx.commit` — the value is the receiver —
+        // or `Database.commit(tx)`, where it is an argument.
+        let receiver = matches!(body.expr(callee), Expr::Field { base, .. }
             if means(body, types, *base, a));
-        let passed = args.iter().any(|arg| means(body, types, arg.value, a));
+        let passed = matches!(body.expr(id), Expr::Call { args, .. }
+            if args.iter().any(|arg| means(body, types, arg.value, a)));
         if !(receiver || passed) {
             continue;
         }
-        let Some(sig) = signature_of(sigs, types, body, *callee) else {
+        let Some(sig) = signature_of(sigs, types, body, callee) else {
             // A function value a binding holds: `f(tx)`, where `f` is a
             // parameter, a lambda, or a declaration chosen at run time.
-            if function_value(body, types, *callee) {
-                given.push((body.expr_span(id), path_of(body, *callee)));
+            if function_value(body, types, callee) {
+                given.push((body.expr_span(id), path_of(body, callee)));
             }
             continue;
         };
@@ -1116,15 +1137,27 @@ fn tails(
 ) -> BTreeSet<ExprId> {
     let mut out = BTreeSet::new();
     if gives {
-        value_of(body, types, body.root, &mut out);
-        returned(body, types, body.root, &mut out);
+        given_by(body, types, body.root, &mut out);
     }
-    // What an `acquire` clause holds at its end moves to the resource, whose
-    // `release` clause ends it (ADR-0251).
+    // What an `acquire` clause holds at its end, or gives back early, moves to the
+    // resource, whose `release` clause ends it (ADR-0251).
     for r in resource {
-        value_of(body, types, *r, &mut out);
+        given_by(body, types, *r, &mut out);
     }
     out
+}
+
+/// The expressions whose value is what `id` gives, at its end and by each `return`.
+fn given_by(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprId>) {
+    value_of(body, types, id, out);
+    for (_, value) in body.returns(id) {
+        value_of(body, types, value, out);
+    }
+}
+
+/// Whether `id` is a component's `resource map { .. }`.
+fn is_resource(body: &Body, id: ExprId) -> bool {
+    matches!(body.expr(id), Expr::Keyword { keyword, .. } if keyword == "resource")
 }
 
 /// The expressions whose value is `id`'s.
@@ -1152,25 +1185,6 @@ fn value_of(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprI
                 value_of(body, types, held, out);
             }
         }
-    }
-}
-
-/// Each `return e` under `id`, outside a function value: `e`'s value is the
-/// body's.
-fn returned(body: &Body, types: &Types<'_>, id: ExprId, out: &mut BTreeSet<ExprId>) {
-    match body.expr(id) {
-        Expr::Lambda { .. } => return,
-        Expr::Block { stmts } => {
-            for w in stmts.windows(2) {
-                if matches!(body.expr(w[0]), Expr::Name(n) if n == "return") {
-                    value_of(body, types, w[1], out);
-                }
-            }
-        }
-        _ => {}
-    }
-    for c in body.children(id) {
-        returned(body, types, c, out);
     }
 }
 
@@ -1585,6 +1599,20 @@ fn type_argument(effect: &str, prefix: &str) -> Option<String> {
     let rest = effect.strip_prefix(prefix)?;
     let inner = rest.strip_prefix('<')?.strip_suffix('>')?;
     (!inner.is_empty()).then(|| inner.to_string())
+}
+
+/// **What names the declaration that `id` runs** (ADR-0048): a call's callee, and a member read
+/// that is no call's, `tx.ended`, itself: it runs `ended(tx)`. None where `id` runs none.
+fn run_by(
+    body: &Body,
+    types: &Types<'_>,
+    callees: &BTreeSet<ExprId>,
+    id: ExprId,
+) -> Option<ExprId> {
+    match body.expr(id) {
+        Expr::Call { callee, .. } => Some(*callee),
+        _ => (!callees.contains(&id) && types.runs_a_member(body, id)).then_some(id),
+    }
 }
 
 /// The signature a call resolves to: a module path, or a member of a receiver

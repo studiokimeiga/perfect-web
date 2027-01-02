@@ -1,45 +1,87 @@
 ADR-0251 - a resource's clauses are held to PW2005
 
 produced by: just e14-resource-clauses
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 9d7a6f3d5ca4c5830c155a6a65b6420e067697cb
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the checker (compiler/pw-core/tests/resource_clauses.rs)
 
-test a_release_clause_reads_its_own_bindings ... ok
-test a_release_owes_nothing_where_its_acquire_acquires_nothing ... ok
 test an_acquisition_in_a_key_is_the_clauses ... ok
-test a_release_clause_ends_what_it_is_given ... ok
+test a_release_owes_nothing_where_its_acquire_acquires_nothing ... ok
+test a_release_clause_reads_its_own_bindings ... ok
 test a_release_clause_ends_it_once_on_every_path ... ok
+test a_release_clause_ends_what_it_is_given ... ok
+test a_components_release_is_given_it_in_either_order ... ok
 test an_acquisition_in_a_release_clause_is_held_or_refused ... ok
 test what_an_acquire_clause_binds_moves_to_its_resource ... ok
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.26s
+test what_a_clause_performs_reaches_who_uses_it ... ok
+test one_an_element_mounts_does_what_the_browser_may ... ok
+test a_member_read_in_a_clause_runs_what_it_names ... ok
+test a_return_in_a_clause_gives_what_the_clause_does ... ok
+test whose_a_resource_is_is_whose_its_acquire_made ... ok
+test what_a_release_is_given_is_what_was_acquired ... ok
+test one_an_element_mounts_is_charged_to_no_view ... ok
+test a_clause_is_told_what_a_function_is has been running for over 60 seconds
+test a_clause_is_told_what_a_function_is ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 82.77s
 
 == the generality witnesses (examples/generality/affine_not_consumed_once)
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 229.92s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 418.66s
 
 == the accepted corpus, A-007, A-019 and A-024 among it, checks as one program
 
-accepted corpus: 50 programs, 41 with no error, 9 refused exactly as listed (examples/accepted/build-refusals.json: 9 entries)
+accepted corpus: 55 programs, 51 with no error, 4 refused exactly as listed (examples/accepted/build-refusals.json: 4 entries)
 
 == mutation controls (scripts/resource_clauses_mutations.py)
 
-baseline: 7 passed, 0 failed
-a clause's terms are not walked: KILLED (6 of 7 tests fail)
-an `acquire` clause holds nothing: KILLED (3 of 7 tests fail)
-a clause's value is the declaration's: KILLED (2 of 7 tests fail)
-a statement's `release` block holds its value: KILLED (1 of 7 tests fail)
-a release clause owes nothing: KILLED (2 of 7 tests fail)
-a declaration's release clause owes nothing: KILLED (2 of 7 tests fail)
-a statement's release clause owes nothing: KILLED (2 of 7 tests fail)
-a release owes what its acquire did not acquire: KILLED (1 of 7 tests fail)
-a release clause's obligation runs through the body: KILLED (4 of 7 tests fail)
-a release in a clause is not counted: KILLED (4 of 7 tests fail)
-a binding in a clause is not followed: KILLED (1 of 7 tests fail)
-what an `acquire` clause binds does not move to its resource: KILLED (1 of 7 tests fail)
-an alias in a clause is not read: KILLED (1 of 7 tests fail)
-the label calls what a clause is given acquired here: KILLED (1 of 7 tests fail)
-14 of 14 mutants killed
+baseline: 16 passed, 0 failed
+a clause's terms are not walked: KILLED (8 of 16 tests fail)
+an `acquire` clause holds nothing: KILLED (5 of 16 tests fail)
+a clause's value is the declaration's: KILLED (3 of 16 tests fail)
+a statement's `release` block holds its value: KILLED (2 of 16 tests fail)
+a release clause owes nothing: KILLED (4 of 16 tests fail)
+a declaration's release clause owes nothing: KILLED (3 of 16 tests fail)
+what a declared `release` is given is no one's: KILLED (2 of 16 tests fail)
+a secret that is released is no secret: KILLED (1 of 16 tests fail)
+a statement's release clause owes nothing: KILLED (4 of 16 tests fail)
+a release owes what its acquire did not acquire: KILLED (7 of 16 tests fail)
+a release clause's obligation runs through the body: KILLED (6 of 16 tests fail)
+a release in a clause is not counted: KILLED (6 of 16 tests fail)
+a binding in a clause is not followed: KILLED (2 of 16 tests fail)
+what an `acquire` clause binds does not move to its resource: KILLED (2 of 16 tests fail)
+an alias in a clause is not read: KILLED (1 of 16 tests fail)
+the label calls what a clause is given acquired here: KILLED (1 of 16 tests fail)
+a failure dropped in a declared clause is told to no one: KILLED (1 of 16 tests fail)
+a clause's own value is dropped: KILLED (8 of 16 tests fail)
+what decides a log in a declared clause is not asked: KILLED (2 of 16 tests fail)
+what a declared clause performs is not its declaration's: KILLED (3 of 16 tests fail)
+what a declared clause performs is not its body's, asked of the body alone: KILLED (1 of 16 tests fail)
+a resource an element mounts is charged to its view: KILLED (2 of 16 tests fail)
+anything an element is given as its resource is charged to no one: KILLED (1 of 16 tests fail)
+a function an element is given as its resource is one: KILLED (1 of 16 tests fail)
+a parameter an element is given as its resource is the declaration's: KILLED (1 of 16 tests fail)
+a mounted resource performs what it likes: KILLED (2 of 16 tests fail)
+one that says it is placed in the browser is told again where it is mounted: KILLED (1 of 16 tests fail)
+what a mounted resource's row says is told again as it is inferred: KILLED (2 of 16 tests fail)
+a `return` in an `acquire` clause moves nothing to its resource: KILLED (1 of 16 tests fail)
+a `return` in a clause is the declaration's: KILLED (1 of 16 tests fail)
+a `return` in a `release` clause is held: KILLED (3 of 16 tests fail)
+a resource named to a loop reads once: KILLED (1 of 16 tests fail)
+what a `release` reads by is no key of its resource's: KILLED (1 of 16 tests fail)
+what a `release` reads by is no key where its `acquire` returns it: KILLED (1 of 16 tests fail)
+a family in a mounted resource's row hides what it performs: KILLED (1 of 16 tests fail)
+a `return` in a `release` clause is what the clause stands in makes: KILLED (1 of 16 tests fail)
+what a `release` is given is only what its `acquire` ends in: KILLED (1 of 16 tests fail)
+a `return` in no clause of a held resource is what holds it makes: KILLED (1 of 16 tests fail)
+a block after any call of `release` is its clause: KILLED (1 of 16 tests fail)
+a name that a `release` clause returns is what the clause stands in gives: KILLED (2 of 16 tests fail)
+a type of its name hides a mounted resource: KILLED (1 of 16 tests fail)
+whose a resource is is whose its last clause's value is: KILLED (1 of 16 tests fail)
+whose a resource is is no one's: KILLED (1 of 16 tests fail)
+what a resource's own lines answer is no one's: KILLED (1 of 16 tests fail)
+a failure's or a return's label in any clause is the resource's: KILLED (1 of 16 tests fail)
+a component's `release` above its `acquire` is given nothing: KILLED (1 of 16 tests fail)
+what an `acquire` clause makes by a member read is not seen: KILLED (1 of 16 tests fail)
+47 of 47 mutants killed
 memory bound: no process was stopped
