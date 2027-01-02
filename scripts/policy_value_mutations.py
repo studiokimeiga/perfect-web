@@ -103,8 +103,8 @@ MUTANTS = [
     (
         "a key's partition is found in its text",
         CHECK,
-        "        .filter(|p| !covered.contains(p))",
-        "        .filter(|p| !key_text.contains(p.as_str()))",
+        "    missing.retain(|p| !covered.contains(p) && lacks(p));",
+        "    missing.retain(|p| !key_text.contains(p.as_str()) && lacks(p));",
     ),
     # Retired by ADR-0173: "transport_only is found by its prefix". PW0312
     # reads no operator now: a command that is retried is idempotent,

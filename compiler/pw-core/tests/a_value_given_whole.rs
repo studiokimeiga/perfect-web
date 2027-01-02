@@ -660,67 +660,136 @@ fn a_shared_key_covers_what_it_gives_and_nothing_else() {
     );
 }
 
+/// `query Q({given}, n: Int)`, a shared one, whose answer is `makes`, with `key {key}`: how
+/// often it is told that its key leaves an organization out.
+fn an_organization_is_left_out(given: &str, key: &str, makes: &str) -> usize {
+    let src = format!(
+        "module t\n\nimport context\nimport capability.{{ Organization, OrganizationId }}\n\
+         type Bill = Bill {{ to: Organization<OrganizationId>, n: Int }}\n\
+         type Asks = Asks {{ who: fn() -> Organization<OrganizationId> }}\n\
+         type Other = Other(String)\n\
+         let ours = context.current_organization()\n\
+         fn bill(o: Organization<OrganizationId>) -> Bill !{{}}\n\
+         fn again(b: Bill) -> Bill !{{}}\n\
+         fn mine(o: Organization<OrganizationId>) -> Bill !{{ session.read }}\n\
+         fn someones() -> Bill !{{}}\n\
+         fn rate(o: Organization<OrganizationId>) -> Int !{{}}\n\
+         fn owed(b: Bill) -> Int !{{}}\n\
+         fn my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }}\n\
+         fn by_my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{\n\
+         \x20   my_rate(o) + 1\n}}\n\
+         fn family(o: Organization<OrganizationId>) -> Int !{{ session }}\n\
+         fn note(o: Organization<OrganizationId>) -> () !{{ session.read }}\n\
+         fn said(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{ rate(o) }}\n\
+         fn partner(o: Organization<OrganizationId>) -> Organization<Other> !{{}}\n\
+         fn worth(o: Organization<Other>) -> Int !{{}}\n\
+         fn find<T>(id: String) -> Option<T> !{{}}\n\
+         fn asks() -> Asks !{{}}\n\
+         fn of_it(o: Organization<OrganizationId>) -> Int !{{}} {{ bill(o).n }}\n\
+         fn beside(o: Organization<OrganizationId>) -> Int !{{}} {{ rate(o) + someones().n }}\n\
+         fn of_mine(n: Int) -> Int !{{ session.read }} {{\n\
+         \x20   rate(context.current_organization()) + n\n}}\n\
+         fn by(f: fn(Organization<OrganizationId>) -> Bill, o: Organization<OrganizationId>)\
+         \x20-> Int !{{}} {{ f(o).n }}\n\
+         query Q({given}, n: Int) -> Int !{{ session }}\n    \
+         cache shared\n    key {key}\n{{ {makes} }}"
+    );
+    let found = check_sources(&sources(&src)).into_iter();
+    let mine = found.filter(|(path, _)| path == "t.pw");
+    let codes: Vec<_> = mine.flat_map(|(_, ds)| ds).map(|d| d.code).collect();
+    // A parameter that is left out of the key and read is told by PW0336 as well.
+    let other = codes.iter().find(|c| !["PW5004", "PW0336"].contains(c));
+    assert_eq!(other, None, "{given}, key {key}: {makes}: {codes:?}");
+    codes.iter().filter(|c| **c == "PW5004").count()
+}
+
 /// `org` in a key tells apart what is made of that `org`. Whose value a function answers
 /// that was given none, or that reads who is asking, it does not say.
 #[test]
 fn an_organization_in_a_key_stands_for_itself_alone() {
-    let asked = |given: &str, key: &str, makes: &str| {
-        let src = format!(
-            "import context\nimport capability.{{ Organization, OrganizationId }}\n\
-             type Bill = Bill {{ to: Organization<OrganizationId>, n: Int }}\n\
-             fn bill(o: Organization<OrganizationId>) -> Bill !{{}}\n\
-             fn again(b: Bill) -> Bill !{{}}\n\
-             fn mine(o: Organization<OrganizationId>) -> Bill !{{ session.read }}\n\
-             fn someones() -> Bill !{{}}\n\
-             fn rate(o: Organization<OrganizationId>) -> Int !{{}}\n\
-             fn my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }}\n\
-             fn by_my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{\n\
-             \x20   my_rate(o) + 1\n}}\n\
-             fn of_it(o: Organization<OrganizationId>) -> Int !{{}} {{ bill(o).n }}\n\
-             fn of_mine(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{\n\
-             \x20   let it = bill(o)\n    bill(context.current_organization()).n\n}}\n\
-             fn by(f: fn(Organization<OrganizationId>) -> Bill, o: Organization<OrganizationId>)\
-             \x20-> Int !{{}} {{ f(o).n }}\n\
-             query Q(x: {given}, n: Int) -> Int !{{ session.read }}\n    \
-             cache shared\n    key {key}\n{{ {makes} }}"
-        );
-        count(&src, "PW5004")
-    };
-    let org = "Organization<OrganizationId>";
-    for (given, makes, told) in [
-        (org, "bill(x).n", 0),
-        (org, "of_it(x)", 0),
-        (org, "again(bill(x)).n", 0),
-        (org, "by(bill, x)", 0),
-        (org, "rate(x)", 0),
-        ("Bill", "rate(x.to)", 0),
-        ("Bill", "again(x).n", 0),
-        ("Bill", "bill(x.to).n", 0),
-        (org, "bill(context.current_organization()).n", 1),
-        (org, "mine(x).n", 1),
-        (org, "of_mine(x)", 1),
-        (org, "by(mine, x)", 1),
-        (org, "someones().n", 1),
+    let told = an_organization_is_left_out;
+    let org = "x: Organization<OrganizationId>";
+    for (makes, left_out) in [
+        ("bill(x).n", 0),
+        ("of_it(x)", 0),
+        ("again(bill(x)).n", 0),
+        ("by(bill, x)", 0),
+        ("rate(x)", 0),
+        // It answers nothing, so nothing of who asked is in the answer.
+        ("{\n    note(x)\n    rate(x)\n}", 0),
+        // Its row says more than it does, and what it does is there to read.
+        ("said(x)", 0),
+        ("if n == 0 { rate(x) } else { Q(x, n - 1) }", 0),
+        ("worth(partner(x))", 0),
+        ("bill(context.current_organization()).n", 1),
+        ("mine(x).n", 1),
+        ("rate(x) + of_mine(n)", 1),
+        ("by(mine, x)", 1),
+        ("someones().n", 1),
+        ("beside(x)", 1),
         // Its answer is a number, which says nothing of whose it is.
-        (org, "my_rate(x)", 1),
-        (org, "by_my_rate(x)", 1),
-        ("Bill", "my_rate(x.to)", 1),
-        (
-            org,
-            "if x == context.current_organization() { 1 } else { 2 }",
-            1,
-        ),
-        ("Bill", "mine(x.to).n", 1),
+        ("my_rate(x)", 1),
+        ("by_my_rate(x)", 1),
+        ("family(x)", 1),
+        ("if x == context.current_organization() { 1 } else { 2 }", 1),
     ] {
-        assert_eq!(asked(given, "x", makes), told, "{given}: {makes}");
+        assert_eq!(told(org, "x", makes), left_out, "{makes}");
         // Left out of the key, each is told; and the reader's own in it is enough
         // beside it.
-        assert_eq!(asked(given, "n", makes), 1, "{given}: {makes}");
-        assert_eq!(
-            asked(given, "x, organization", makes),
-            0,
-            "{given}: {makes}"
+        assert_eq!(told(org, "n", makes), 1, "{makes}");
+        assert_eq!(told(org, "x, organization", makes), 0, "{makes}");
+    }
+}
+
+/// A parameter is no reader's own for being called `organization`.
+#[test]
+fn a_parameter_called_organization_is_a_parameter() {
+    let told = an_organization_is_left_out;
+    for given in ["Organization<OrganizationId>", "Bill", "String"] {
+        let given = format!("organization: {given}");
+        let theirs = "bill(context.current_organization()).n";
+        assert_eq!(told(&given, "organization", theirs), 1, "{given}");
+        assert_eq!(told(&given, "organization", "n"), 0, "{given}");
+    }
+    let given = "organization: Organization<OrganizationId>";
+    assert_eq!(told(given, "organization", "rate(organization)"), 0);
+}
+
+/// Of a record in the key that has an organization in it, more is asked: no function that
+/// has to do with one may be read beside it, but to be given the record. It is the only way
+/// that these, which are not followed, are told.
+#[test]
+fn a_record_in_a_key_covers_less_than_an_organization() {
+    let told = an_organization_is_left_out;
+    for (makes, left_out) in [
+        ("x.n", 0),
+        ("owed(x)", 0),
+        ("owed(x) + rate(ours)", 1),
+        (
+            "{\n    let b: Option<Bill> = find(\"b\")\n    \
+             match b { Some(k) => rate(k.to), None => owed(x), }\n}",
+            1,
+        ),
+        ("owed(x) + rate(asks().who())", 1),
+        // This one is made of the record alone, and is told as well.
+        ("rate(x.to)", 1),
+    ] {
+        assert_eq!(told("x: Bill", "x", makes), left_out, "{makes}");
+        assert_eq!(told("x: Bill", "x, organization", makes), 0, "{makes}");
+    }
+    let both = "x: Bill, o: Organization<OrganizationId>";
+    assert_eq!(told(both, "x, o", "owed(x) + rate(o)"), 0);
+}
+
+/// `!{ session }` reads the session as `!{ session.read }` does.
+#[test]
+fn a_row_that_names_the_family_reads_the_session() {
+    for (row, told) in [("session", 1), ("session.read", 1), ("database.read", 0)] {
+        let src = format!(
+            "fn basket() -> Int !{{ {row} }}\n\
+             query Q(n: Int) -> Int !{{ {row} }}\n    cache shared\n    key n\n{{ basket() + n }}"
         );
+        assert_eq!(count(&src, "PW5001"), told, "{row}");
     }
 }
 

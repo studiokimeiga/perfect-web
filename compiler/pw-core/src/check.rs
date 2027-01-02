@@ -9066,16 +9066,23 @@ fn the_host_reads_the_session(
     sig: &crate::signatures::Signature,
     sigs: &Signatures,
 ) -> bool {
-    let mut row = decl.declared_effects.iter().flatten();
-    let by_the_host = decl.body.is_none() && row.any(|e| e.path == "session.read");
-    let answers = (sig.returns.as_ref()).and_then(crate::resolved::TypeResolution::resolved);
-    let answers = answers.filter(|t| t.as_primitive() != Some(crate::resolved::Primitive::Unit));
     let unsaid = label_of(decl).is_public() && without_secrets(&sig.label).is_public();
     // By what each is: an order with its buyer in it says whose the buyer is.
     let given = sig.params.iter().flatten();
     let mut given = given.filter_map(crate::resolved::TypeResolution::resolved);
     let given = given.any(|ty| !without_secrets(&sigs.label(ty)).is_public());
-    by_the_host && answers.is_some() && unsaid && !given
+    the_host_asks_who(decl, sig) && unsaid && !given
+}
+
+/// Is `decl` a host's, does its row say that it reads the session, and does it answer
+/// anything? `!{ session }` says so as `!{ session.read }` does; until 2027-01-02 it was
+/// not read as that.
+fn the_host_asks_who(decl: &Decl, sig: &crate::signatures::Signature) -> bool {
+    let row = decl.declared_effects.iter().flatten();
+    let row: Vec<String> = row.map(|e| e.path.clone()).collect();
+    let answers = (sig.returns.as_ref()).and_then(crate::resolved::TypeResolution::resolved);
+    let answers = answers.filter(|t| t.as_primitive() != Some(crate::resolved::Primitive::Unit));
+    decl.body.is_none() && answers.is_some() && crate::effects::row_covers(&row, "session.read")
 }
 
 /// The world a declaration pins: its `placement` clause, before the brace or on
@@ -9729,9 +9736,9 @@ pub(crate) struct Reads {
     /// **What each declaration answers that nobody gave it**: what its result
     /// holds and it was not given, and so for what it reads. `for_store(store,
     /// org)` answers of the `org` it is given, and `current_organization()` of the
-    /// reader's. One that reads who is asking may answer of either, if only with
-    /// a number.
-    ungiven: BTreeMap<crate::resolve::DefId, Label>,
+    /// reader's. A host's that reads who is asking may answer of either, if only
+    /// with a number.
+    ungiven: BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
     /// Each command. A call of one is a request, and what it reads is its own
     /// (ADR-0113, ADR-0118).
     commands: BTreeSet<crate::resolve::DefId>,
@@ -9762,15 +9769,16 @@ impl Reads {
                     let whole = sig.result().map(|t| sigs.inside(t));
                     let whole = whole.unwrap_or_default().join(&sig.label);
                     let given = given_label(sigs, sig);
-                    let of_it = given.as_ref().map(|g| g.label.clone()).unwrap_or_default();
-                    let mut row = decl.declared_effects.iter().flatten();
-                    let ungiven = if row.any(|e| e.path == "session.read") {
-                        whole.join(&of_it)
+                    let of_it = given
+                        .as_ref()
+                        .map(|g| partitions(&g.label))
+                        .unwrap_or_default();
+                    let mut ungiven = partitions(&whole);
+                    if the_host_asks_who(decl, sig) {
+                        ungiven.extend(of_it);
                     } else {
-                        let others = whole.restrictions();
-                        let others = others.filter(|r| of_it.restrictions().all(|g| g != *r));
-                        others.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
-                    };
+                        ungiven.retain(|p| !of_it.contains(p));
+                    }
                     me.ungiven.insert(def, ungiven);
                     me.results.insert(def, whole);
                     // What a caller gives it is in what the caller reads or
@@ -9837,16 +9845,14 @@ impl Reads {
             for (def, read) in &reading {
                 let mut declared = me.declared(*def);
                 let mut returned = me.returned.get(def).cloned().unwrap_or_default();
-                let mut ungiven = me.ungiven.get(def).cloned().unwrap_or_default();
                 for r in read {
                     declared = declared.join(&me.declared(*r));
                     returned = returned.join(&me.through(*r));
-                    ungiven = ungiven.join(me.ungiven.get(r).unwrap_or(&Label::public()));
                 }
-                if me.ungiven.get(def) != Some(&ungiven) {
-                    me.ungiven.insert(*def, ungiven);
-                    changed = true;
-                }
+                let ungiven = me.elsewhere(*def);
+                let held = me.ungiven.entry(*def).or_default();
+                changed |= !ungiven.is_subset(held);
+                held.extend(ungiven);
                 if declared != me.declared(*def) {
                     me.declared.insert(*def, declared);
                     changed = true;
@@ -9937,12 +9943,18 @@ impl Reads {
         self.declared(def).join(&self.through(def)).join(&given)
     }
 
+    /// All that is in what `def` reads, whoever gave it, and its keyword.
+    fn beside(&self, def: crate::resolve::DefId) -> Label {
+        let read = self.reading.get(&def).into_iter().flatten();
+        read.fold(self.declared(def), |l, r| l.join(&self.through(*r)))
+    }
+
     /// What `def` reads that it did not give: [`Reads::ungiven`], of each
     /// declaration it reads.
-    fn elsewhere(&self, def: crate::resolve::DefId) -> Label {
+    fn elsewhere(&self, def: crate::resolve::DefId) -> BTreeSet<String> {
         let read = self.reading.get(&def).into_iter().flatten();
         let read = read.filter_map(|r| self.ungiven.get(r));
-        read.fold(Label::public(), |l, r| l.join(r))
+        read.flatten().cloned().collect()
     }
 
     /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
@@ -10018,6 +10030,11 @@ fn only_secrets(l: &Label) -> Label {
     l.restrictions()
         .filter(|r| matches!(r, Restriction::Secret(_)))
         .fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+}
+
+/// What a cache key may tell a label's values apart by.
+fn partitions(l: &Label) -> BTreeSet<String> {
+    l.required_cache_partitions().into_iter().collect()
 }
 
 /// A label without its secrets (ADR-0085, ADR-0282).
@@ -11155,35 +11172,42 @@ fn privacy_flow(
     // Each of the key's items, by name. A substring matched a parameter
     // called `username` as the user's partition until 2026-09-26 (ADR-0089).
     let items: Vec<&str> = key_text.split(',').map(str::trim).collect();
-    // An item names the reader's own partition, or a parameter, which tells apart
-    // what it gives: `key store, org` with `org: Organization<OrganizationId>` keys
-    // what is made of that `org`, as surely as `organization` does (ADR-0128). It
+    // An item names a parameter, which tells apart what it gives, or else the
+    // reader's own partition: `key store, org` with `org: Organization<OrganizationId>`
+    // keys what is made of that `org`, as surely as `organization` does (ADR-0128). It
     // says nothing of whose value is read beside it. With `key supplier`, a buyer's
     // own price is served to the next buyer; until 2027-01-02 that was told of a
     // `t: Tenant` with an organization in it, and not of an organization itself.
-    let covered: Vec<String> = items.iter().map(|i| i.to_string()).collect();
+    //
+    // Of a `t: Tenant` more is asked, as it was: that nothing read beside it has to
+    // do with a tenant at all, its own or not.
+    let sig = sigs.by_def(def);
+    let gives = |item: &&str| sig.is_some_and(|s| s.names.iter().any(|n| n == item));
+    let covered = items.iter().filter(|i| !gives(i));
+    let covered: Vec<String> = covered.map(|i| i.to_string()).collect();
     let mut elsewhere = reads.elsewhere(def);
-    let mut keyed = Label::public();
-    if let Some(sig) = sigs.by_def(def) {
+    let (mut keyed, mut itself) = (Label::public(), Label::public());
+    if let Some(sig) = sig {
         for (i, name) in sig.names.iter().enumerate() {
             let held = held_by(sigs, sig, i);
             if !items.contains(&name.as_str()) {
-                elsewhere = elsewhere.join(&held);
+                elsewhere.extend(partitions(&held));
                 continue;
             }
             keyed = keyed.join(&held);
+            let ty = sig.params.get(i).and_then(Option::as_ref);
+            if let Some(ty) = ty.and_then(crate::resolved::TypeResolution::resolved) {
+                itself = itself.join(&sigs.stated(ty));
+            }
         }
     }
-    let (elsewhere, keyed) = (
-        elsewhere.required_cache_partitions(),
-        keyed.required_cache_partitions(),
-    );
-    let missing: Vec<String> = label
-        .required_cache_partitions()
-        .into_iter()
-        .filter(|p| !covered.contains(p))
-        .filter(|p| elsewhere.contains(p) || !keyed.contains(p))
-        .collect();
+    let lacks = |p: &String| {
+        let has = |l: &Label| partitions(l).contains(p);
+        elsewhere.contains(p) || !has(&keyed) || !has(&itself) && has(&reads.beside(def))
+    };
+    let mut missing = label.required_cache_partitions();
+    missing.retain(|p| !covered.contains(p) && lacks(p));
+    missing.dedup();
     if missing.is_empty() {
         return;
     }

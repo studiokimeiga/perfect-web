@@ -45,7 +45,7 @@ MUTANTS = [
         "a key item naming a tenant parameter does not count",
         CHECK,
         "            keyed = keyed.join(&held);\n",
-        "            elsewhere = elsewhere.join(&held);\n",
+        "            elsewhere.extend(partitions(&held));\n",
     ),
     (
         "PW5004 does not read what the declaration observes",
