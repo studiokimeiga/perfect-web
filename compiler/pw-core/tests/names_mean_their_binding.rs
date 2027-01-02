@@ -761,6 +761,7 @@ fn a_function_reads_what_is_around_it_and_not_around_its_caller() {
     assert_eq!(signal(BY_ITSELF, "sent = m + g(1)"), Some(2));
     assert_eq!(signal(DEEPER, "sent = g(1)"), Some(1));
     assert_eq!(signal(HIDES, "sent = g(1)"), None);
+    assert_eq!(signal(HIDES, "sent = m + g(1)"), None);
 }
 
 /// The page is the first declaration of its file, and `outer` of its own, each with a parameter
@@ -825,14 +826,13 @@ fn a_handler_may_mean_its_modules_by_what_a_function_it_calls_means_the_pages() 
         "sent = g(1); m = 50",
     ] {
         let two = told("signal m: Int", "provide m = 7", does);
-        assert!(
-            two.contains("read as the signal `m`") && two.contains("is two signals"),
-            "{two}"
-        );
-        for line in two.lines() {
-            let says = line.contains("is two signals") || line.contains("`m` is one signal here");
-            assert!(says, "{does}: {line}");
-        }
+        let of_the_element = "read as the signal `m`, in their own code or in a function that they \
+                              call, is two signals: give one of them another name";
+        let of_its_code = "`m` is one signal here, and another in a function that this calls: give \
+                           one of them another name";
+        assert!(two.contains(of_the_element), "{does}: {two}");
+        assert!(two.contains(of_its_code), "{does}: {two}");
+        assert_eq!(two.matches("[PW").count(), 2, "{does}: {two}");
     }
 }
 
@@ -859,6 +859,26 @@ fn a_called_function_means_its_own_and_not_what_its_caller_sees() {
     );
     let run = given(&hidden, "g2(1)");
     assert_eq!(run.matches("context.get(\"n").count(), 1, "{run}");
+}
+
+/// A local of a command's name sends nothing: it may be called where no handler is, and what it
+/// answers is its own.
+#[test]
+fn a_local_may_have_the_name_of_a_command() {
+    let told = |local: &str| {
+        let src = format!(
+            "module t\n\nopaque type PressId = String\n\n\
+             command add(q: Int)\n    requires Anyone\n    idempotent_by PressId\n{{ q }}\n\n\
+             fn more(a: Int) -> Int !{{}} {{\n    let {local} = fn(n) n + 1\n    {local}(a)\n}}\n\n\
+             page Home() {{\n    route \"/p\"\n    signal sent: Int = 0\n    view {{\n        \
+             <title>x</title>\n        <main><button type=\"button\" on:press={{() => {{ \
+             let {local} = fn(n) n + 1; let got = {local}(1); sent = got }}}}>{{sent}}</button>\
+             </main>\n    }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    assert_eq!(told("more_of_it"), Vec::<String>::new());
+    assert_eq!(told("add"), Vec::<String>::new());
 }
 
 /// An element says once which signal each of its handlers means by a name, so two that mean two by

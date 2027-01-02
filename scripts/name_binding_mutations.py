@@ -193,18 +193,6 @@ MUTANTS = [
         "            .filter(|(at, ..)| *at < place || true)\n",
     ),
     (
-        "a parameter that the source fixes is read as its module's signal",
-        TEMPLATE,
-        "                here.names.remove(*name);\n",
-        "",
-    ),
-    (
-        "what its last binding of a name is no signal is one",
-        TEMPLATE,
-        "                here.signals.remove(*name);\n",
-        "",
-    ),
-    (
         "a speculation is told a value by the name that is written",
         SPECULATION,
         "            name: names.held(e, name),\n",

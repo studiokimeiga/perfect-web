@@ -1641,8 +1641,6 @@ impl<'a> Lowering<'a> {
                 here.signals.insert(name.clone());
             }
             for (name, read) in &given {
-                here.names.remove(*name);
-                here.signals.remove(*name);
                 if let Some(held) = held(name, read.at) {
                     here.names.insert(name.to_string(), held);
                 }
