@@ -250,8 +250,9 @@ CLASS="$(curl -s --max-time 60 --parallel --parallel-max 100 --resolve "$DOMAIN:
 is "of a class that opens the page at once, each of its files" "$((200 * $(wc -l < files.txt))) 200" "$CLASS"
 
 step "what one address may hold of the host"
-# How many requests of the proxy's the host has in hand.
-in_hand() { ss -Htn state established "( sport = :8080 )" | wc -l; }
+# How many requests of the proxy's the host has in hand: also those whose sender
+# has gone, where the proxy has closed its side and the host has not yet.
+in_hand() { ss -Htn state established state close-wait "( sport = :8080 )" | wc -l; }
 # The most of them in $1 seconds, looked at four times a second.
 most_in_hand() {
   local most=0 now
