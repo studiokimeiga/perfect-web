@@ -117,13 +117,13 @@ MUTANTS = [
     (
         "a declaration may not name what is inside it",
         NESTED,
-        "            if !within.contains(around) && !its_own {\n",
         "            if !its_own {\n",
+        "            if !its_own || true {\n",
     ),
     (
         "two of one name, each inside its own, are told twice",
         NESTED,
-        "            if !within.contains(around) && !its_own {\n",
+        "            if !its_own {\n",
         "            if !within.contains(around) {\n",
     ),
     (
@@ -178,6 +178,7 @@ MUTANTS = [
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "nested_scope"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "assignments"],
 ]
 
 

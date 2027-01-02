@@ -30,12 +30,13 @@ pub(crate) fn named_from_outside(ws: &Workspace, hirs: &[&Hir], unit: usize) -> 
             let Some(around) = module.inside.get(&def) else {
                 continue;
             };
-            // Two of one name, each inside its own, are told where the second is declared.
+            // By its name: two of one name, each inside its own, are told where the second is
+            // declared (PW0024).
             let its_own = within.iter().any(|d| {
                 let mut inner = hir.decl(DeclId(d.decl)).children.iter();
                 inner.any(|c| hir.decl(*c).name == name)
             });
-            if !within.contains(around) && !its_own {
+            if !its_own {
                 out.push(named_outside(hir, name, at, (def, *around)));
             }
         }

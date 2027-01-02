@@ -185,6 +185,37 @@ fn a_nested_function_is_called_inside_its_function_alone() {
         "PW0021",
     );
     none(&wrong.replace("{ g(a) }", "{ h(a) }"));
+    // A local of its name is the local, and the head of a path is a module.
+    none(&wrong.replace("fn f(a: Int)", "fn f(a: Int, g: fn(Int) -> Int)"));
+    let of_a_module = wrong.replace("module t\n", "module t\n\nimport g\n");
+    let found = reported_beside(
+        &["module g\n\nfn size(a: Int) -> Int !{} { a }\n"],
+        &of_a_module.replace("{ g(a) }", "{ g.size(a) }"),
+    );
+    assert_eq!(found, Vec::<String>::new());
+}
+
+/// A file's names are each one declaration's, and that is all that two of one name are told.
+#[test]
+fn two_functions_of_one_name_are_told_once() {
+    let src = format!("module t\n\n{INSIDE}{}", INSIDE.replace("fn h(", "fn k("));
+    let found = reported(&src);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(found[0].starts_with("PW0024 "), "{found:#?}");
+}
+
+/// `count` in `inner` is `outer`'s parameter, which no one assigns, and not the module's.
+#[test]
+fn a_nested_function_assigns_nothing_through_a_binding_that_hides_it() {
+    let src = |around: &str| {
+        format!(
+            "module t\n\nlet mut count: Int = 0\n\nfn outer({around}: Int) -> Int !{{}} {{\n    \
+             fn inner(m: Int) -> Int !{{}} {{\n        count = m\n        m\n    }}\n    \
+             inner({around})\n}}\n"
+        )
+    };
+    none(&src("n"));
+    refused(&src("count"), "PW0611");
 }
 
 #[test]
