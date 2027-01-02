@@ -38,7 +38,7 @@
 //!   highest removed id kept as the trim watermark
 //!   ([`PgTables::trim_outbox`]).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::pool::{Conn, Lease};
 use crate::sql::ident;
@@ -48,6 +48,25 @@ use crate::{Command, Error, Inner, PgTables, database};
 /// session's lock or a row**, as the other PostgreSQL layers wait
 /// (ADR-0369's five seconds), set in each transaction that may wait.
 const LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout = '5s'";
+
+/// [`LOCK_TIMEOUT`], ending at `until` where that is sooner. Never none: a
+/// timeout of zero is no timeout.
+fn lock_timeout(until: Option<Instant>) -> String {
+    let most = Duration::from_secs(5);
+    let wait = until.map_or(most, |at| {
+        at.saturating_duration_since(Instant::now())
+            .clamp(Duration::from_millis(1), most)
+    });
+    format!("SET LOCAL lock_timeout = '{}ms'", wait.as_millis())
+}
+
+/// What a wait for a session's lock, or its row, failed as.
+fn lock_waited(e: postgres::Error) -> Error {
+    match e.code() {
+        Some(&postgres::error::SqlState::LOCK_NOT_AVAILABLE) => Error::Locked(crate::pg(&e)),
+        _ => database(e),
+    }
+}
 
 /// **How long any statement on a session connection waits for a lock**, set
 /// once on each (ADR-0389, amended 2026-11-02, as the other PostgreSQL
@@ -113,6 +132,9 @@ pub struct Fence {
     pub hash: Vec<u8>,
     pub lifetimes: Lifetimes,
     pub expected: Option<Session>,
+    /// When its waits for the session's lock and row end, where that is
+    /// sooner than the five seconds each may take.
+    pub until: Option<Instant>,
 }
 
 /// A command's fence, and the key of the session's lock its connection
@@ -380,18 +402,19 @@ impl Inner {
     /// transaction of its own that ends at once (a session lock outlives
     /// it), outside any command's turn. Failed, the connection is closed,
     /// which gives back whatever lock it holds.
-    fn lock_session(&self, key: i64) -> Result<Lease, Error> {
+    fn lock_session(&self, key: i64, until: Option<Instant>) -> Result<Lease, Error> {
         let mut lease = self.pool.take()?;
         let locked = (|| {
             let conn = lease.conn()?;
             conn.batch(&self.counters, "BEGIN").map_err(database)?;
-            conn.batch(&self.counters, LOCK_TIMEOUT).map_err(database)?;
+            conn.batch(&self.counters, &lock_timeout(until))
+                .map_err(database)?;
             conn.query(
                 &self.counters,
                 "SELECT pg_advisory_lock($1)",
                 &[Box::new(key)],
             )
-            .map_err(database)?;
+            .map_err(lock_waited)?;
             conn.batch(&self.counters, "COMMIT").map_err(database)
         })();
         match locked {
@@ -831,7 +854,7 @@ impl PgTables {
     /// turn.
     pub fn begin_fenced_for(&self, fence: Fence, work: crate::Work) -> Result<Command, Error> {
         let key = session_key(&self.inner.names.schema, &fence.hash);
-        let place = self.inner.lock_session(key)?;
+        let place = self.inner.lock_session(key, fence.until)?;
         // The lock is the command's from here, given back as it ends, by
         // its commit, its refusal or its drop.
         let command = self.turn(
@@ -848,14 +871,14 @@ impl PgTables {
             let inner = &self.inner;
             let held = (|| {
                 let conn = inner.command_conn(open)?;
-                conn.batch(&inner.counters, LOCK_TIMEOUT)
+                conn.batch(&inner.counters, &lock_timeout(fence.until))
                     .map_err(database)?;
                 conn.query(
                     &inner.counters,
                     &inner.places.row,
                     &[Box::new(fence.hash.clone())],
                 )
-                .map_err(database)?;
+                .map_err(lock_waited)?;
                 still(inner, conn, &fence)
             })();
             if let Err(error) = held {
