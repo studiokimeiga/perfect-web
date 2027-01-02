@@ -1097,7 +1097,10 @@ fn a_public_owned_table_is_read_by_anyone_and_written_by_its_owner() {
 #[test]
 fn tables_json_states_a_public_tables_readers_and_writers() {
     let files = program(&[("Posts.pw", POSTS), ("PostData.pw", POST_DATA)]);
-    let build = held(pw_core::build::build(&units(&files)), "the program builds");
+    let build = held(
+        pw_core::program::build(&units(&files)),
+        "the program builds",
+    );
     let json = &build.tables;
     let posts = found_one(
         json.tables.iter().find(|t| t.schema.name == "Posts"),

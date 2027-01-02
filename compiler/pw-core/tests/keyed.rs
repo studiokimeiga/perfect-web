@@ -54,13 +54,21 @@ fn plan(src: &str) -> Result<pw_core::page_values::PageValues, String> {
             src,
         })
         .collect();
-    pw_core::build::build(&units)
-        .expect("builds")
+    let build = pw_core::build::build(&units).expect("builds");
+    let refusals = build.refusals();
+    let plan = build
         .pages
         .into_iter()
         .find(|p| p.page == "t.P~ui")
         .expect("a page")
-        .plan
+        .plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(
+        refusals.len(),
+        usize::from(plan.is_err()),
+        "{src}: {refusals:#?}"
+    );
+    plan
 }
 
 /// A search page: `stale` is the query's `on_key_change` line, `signal` the
@@ -71,7 +79,7 @@ fn page(stale: &str, signal: &str, lets: &str) -> String {
          type Item = Item {{ id: String, name: String }}\n\n\
          public query Search(id: String, term: String) -> List<Item>\n    \
          freshness     30.seconds\n    consistency   snapshot\n    cache         shared\n    \
-         key           id, term\n{stale}    timeout       2.seconds\n{{\n    todo\n}}\n\n\
+         key           id, term\n{stale}    timeout       2.seconds\n{{\n    []\n}}\n\n\
          page P(id: String) {{\n    cache private\n\n    {signal}\n{lets}\n\n    view {{\n        \
          <main>\n            <input type=\"search\" aria-label=\"Search\" bind:value={{term}} />\n            \
          <ul>{{#each found as item (item.id)}}<li>{{item.name}}</li>{{/each}}</ul>\n        \

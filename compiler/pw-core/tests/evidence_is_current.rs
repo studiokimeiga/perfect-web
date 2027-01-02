@@ -242,7 +242,7 @@ fn components_against(built: &[(String, Vec<u8>)], dir: &std::path::Path) -> Vec
 #[test]
 fn the_committed_components_are_what_the_compiler_builds_now() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let built = pw_core::build::build(&units_of(store_sources(&root))).expect("the store builds");
+    let built = pw_core::program::build(&units_of(store_sources(&root))).expect("the store builds");
     let built = built_components(&built);
     // Not nothing: the commands and queries the host's and the development
     // server's tests run are among them.
@@ -282,7 +282,7 @@ fn a_component_the_build_adds_fails_the_check_until_it_is_committed_current() {
          timeout     2.seconds\n{\n    Addresses.places()\n}\n",
     );
     let built =
-        pw_core::build::build(&units_of(sources)).expect("the store and its query more build");
+        pw_core::program::build(&units_of(sources)).expect("the store and its query more build");
     let built = built_components(&built);
     let id = "store.page.PlacesAgain";
     let bytes = built
@@ -337,7 +337,7 @@ fn the_committed_page_plan_is_what_the_compiler_plans_now() {
     // and each signal's first value, which the build computes (ADR-0130).
     // `page_values::pages` alone leaves the first values out, and agreed with
     // the build only while the store held no signal.
-    let built = pw_core::build::build(&units).expect("the store builds");
+    let built = pw_core::program::build(&units).expect("the store builds");
     let store = built
         .pages
         .iter()
@@ -440,7 +440,7 @@ fn the_committed_kiokun_build_is_what_the_compiler_builds_now() {
             });
         }
     }
-    let b = pw_core::build::build(&units).expect("the slice checks");
+    let b = pw_core::program::build(&units).expect("the slice checks");
     assert!(b.refusals().is_empty(), "{:?}", b.refusals());
 
     // What `pw build` writes, as it writes it: every file, in every

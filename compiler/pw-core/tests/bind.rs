@@ -56,7 +56,7 @@ fn build(src: &str) -> pw_core::build::Build {
             src,
         })
         .collect();
-    pw_core::build::build(&units).expect("builds")
+    pw_core::program::build(&units).expect("builds")
 }
 
 /// A page of signals whose view holds `markup`.

@@ -135,6 +135,7 @@ fn the_plan_holds_each_signals_first_value_and_the_parts_it_decides() {
                 \x20               {:Item(n)}\n                    <aside>{n}</aside>\n\
                 \x20           {/match}";
     let b = build(&page(SIGNALS, "", view));
+    assert_eq!(b.refusals(), Vec::<String>::new());
     let plan = b
         .pages
         .iter()
@@ -186,6 +187,7 @@ fn a_first_value_with_nothing_in_it_is_its_case() {
     let first: Vec<&serde_json::Value> =
         plans.flat_map(|p| &p.signals).map(|s| &s.initial).collect();
     assert_eq!(first, [&serde_json::json!({ "$case": "ok" })]);
+    assert!(b.refusals().is_empty(), "{:?}", b.refusals());
 }
 
 /// A `Float` in a signal is the number a handler wrote, and is read as it is: only what a host
@@ -201,6 +203,7 @@ fn a_signals_float_is_read_as_it_is() {
     };
     assert!(source.contains("context.get(\"weight\")"), "{source}");
     assert!(!source.contains("Number("), "{source}");
+    assert!(b.refusals().is_empty(), "{:?}", b.refusals());
 }
 
 #[test]

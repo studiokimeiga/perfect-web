@@ -47,7 +47,7 @@ fn a_page_s_metadata_is_a_part_of_its_head_after_its_title() {
         hir: lower_file(&src, &parse_tree(&src).green),
         src: src.clone(),
     }];
-    let b = pw_core::build::build(&units).expect("builds");
+    let b = pw_core::program::build(&units).expect("builds");
     let t = b
         .templates
         .iter()
@@ -229,7 +229,7 @@ fn an_item_s_property_is_written_where_it_is() {
         hir: lower_file(&src, &parse_tree(&src).green),
         src: src.clone(),
     }];
-    let b = pw_core::build::build(&units).expect("builds");
+    let b = pw_core::program::build(&units).expect("builds");
     let t = b
         .templates
         .iter()

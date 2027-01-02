@@ -52,7 +52,7 @@ fn template(src: &str) -> Template {
         hir: lower_file(src, &parse_tree(src).green),
         src: src.to_string(),
     }];
-    let b = pw_core::build::build(&units).expect("builds");
+    let b = pw_core::program::build(&units).expect("builds");
     b.templates
         .iter()
         .find(|t| t.path == "t.P~ui")

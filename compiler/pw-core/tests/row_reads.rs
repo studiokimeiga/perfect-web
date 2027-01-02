@@ -39,11 +39,11 @@ fn library() -> Vec<(String, String)> {
 /// A menu page: items with prices, sections of items, and a total, each a
 /// query's, with `signals` declared in its body. `markup` is its `<main>`.
 fn page_with(signals: &str, markup: &str) -> String {
-    let query = |name: &str, result: &str| {
+    let query = |name: &str, result: &str, body: &str| {
         format!(
             "public query {name}(id: String) -> {result}\n    freshness     30.seconds\n    \
              consistency   snapshot\n    cache         shared\n    key           id\n    \
-             timeout       2.seconds\n{{\n    todo\n}}\n\n"
+             timeout       2.seconds\n{{\n    {body}\n}}\n\n"
         )
     };
     format!(
@@ -61,9 +61,9 @@ fn page_with(signals: &str, markup: &str) -> String {
          let menu = query Menu(id)\n    let sections = query Sections(id)\n    \
          let total = query Total(id)\n{signals}\n    view {{\n        <main>\n            \
          {markup}\n        </main>\n    }}\n}}\n",
-        query("Menu", "List<Item>"),
-        query("Sections", "List<Section>"),
-        query("Total", "Money"),
+        query("Menu", "List<Item>", "[]"),
+        query("Sections", "List<Section>", "[]"),
+        query("Total", "Money", "Money { minor_units: 500 }"),
     )
 }
 
@@ -98,13 +98,21 @@ fn plan_with(signals: &str, markup: &str) -> Result<PageValues, String> {
             src,
         })
         .collect();
-    pw_core::build::build(&units)
-        .expect("builds")
+    let build = pw_core::build::build(&units).expect("builds");
+    let refusals = build.refusals();
+    let plan = build
         .pages
         .into_iter()
         .find(|p| p.page == "t.P~ui")
         .expect("a page")
-        .plan
+        .plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(
+        refusals.len(),
+        usize::from(plan.is_err()),
+        "{markup}: {refusals:#?}"
+    );
+    plan
 }
 
 fn row(collection: &str, path: &str, steps: &[Step]) -> RowRead {

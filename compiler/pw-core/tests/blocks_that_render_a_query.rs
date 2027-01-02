@@ -63,6 +63,7 @@ fn same(s: &str) -> String {
 /// whose subject is `value`.
 fn blocks_on(units: &[Unit], page: &str, kind: &str, value: &str) -> (Vec<u32>, Vec<u32>) {
     let build = pw_core::build::build(units).unwrap_or_else(|e| panic!("builds: {e}"));
+    assert_eq!(build.refusals(), Vec::<String>::new());
     let planned = build
         .pages
         .iter()
@@ -128,11 +129,11 @@ fn cart_page(markup: &str) -> impl Fn(&str) -> String + '_ {
         // Track `order-total`: after the code's and the typed tip's.
         let page = "    signal tip_typed: String = \"\"\n\n    view {\n        <title>Your cart</title>\n        <main>\n";
         assert_eq!(src.matches(page).count(), 1, "the cart's page");
-        src.replacen("import domain.{ ", "import domain.{ CartLine, ", 1)
+        src.replacen("import domain.{ ", "import domain.{ PartCharged, ", 1)
             .replacen(
                 page,
                 &format!(
-                    "    signal tip_typed: String = \"\"\n    signal kept: List<CartLine> = []\n\n    \
+                    "    signal tip_typed: String = \"\"\n    signal kept: List<PartCharged> = []\n\n    \
                      view {{\n        <title>Your cart</title>\n        <main>\n            \
                      {markup}\n"
                 ),
@@ -144,16 +145,16 @@ fn cart_page(markup: &str) -> impl Fn(&str) -> String + '_ {
 /// **A block what the page asks of its reader decides** (ADR-0307), the
 /// answer the document's for its life: planned where anything it renders
 /// reads a query's value, by a value the host computes, a loop's list, an
-/// attribute or what a handler captures; not where nothing does. (A text
-/// part that reads one is the search's, above: the cart's own fields are
-/// its lines, and a member read inside a block is refused.)
+/// attribute, a text part or what a handler captures; not where nothing does.
+/// The query is `checkout`, which no press speculates on.
 #[test]
 fn a_block_the_readers_answer_decides_is_planned_where_it_renders_a_query() {
     let reads = [
-        "{#if SignedIn}<p id=\"t\">{List.length(cart.lines)}</p>{/if}",
-        "{#if SignedIn}<ul id=\"t\">{#each cart.lines as l (l.item_id)}<li>{l.name}</li>{/each}</ul>{/if}",
-        "{#if SignedIn}<p id=\"t\" hidden={cart.lines}>Empty.</p>{/if}",
-        "{#if SignedIn}<button type=\"button\" id=\"t\" on:press={resumable(captures = { cart }) => kept = cart.lines}>Keep</button>{/if}",
+        "{#if SignedIn}<p id=\"t\">{List.length(checkout.charged.parts)}</p>{/if}",
+        "{#if SignedIn}<ul id=\"t\">{#each checkout.charged.parts as p (p.store)}<li>{p.store}</li>{/each}</ul>{/if}",
+        "{#if SignedIn}<p id=\"t\" hidden={checkout.any}>Empty.</p>{/if}",
+        "{#if SignedIn}<p id=\"t\">{checkout.said}</p>{/if}",
+        "{#if SignedIn}<button type=\"button\" id=\"t\" on:press={resumable(captures = { checkout }) => kept = checkout.charged.parts}>Keep</button>{/if}",
     ];
     let quiet = [
         "{#if SignedIn}<p id=\"t\">Signed in.</p>{/if}",
@@ -183,7 +184,7 @@ fn a_block_the_readers_answer_decides_is_planned_where_it_renders_a_query() {
 fn a_block_inside_one_is_rendered_with_it() {
     let units = store(
         &cart_page(
-            "{#if SignedIn}<div id=\"t\">{#if SignedIn}<p>{List.length(cart.lines)}</p>{/if}</div>{/if}",
+            "{#if SignedIn}<div id=\"t\">{#if SignedIn}<p>{List.length(checkout.charged.parts)}</p>{/if}</div>{/if}",
         ),
         &same,
     );
@@ -208,6 +209,7 @@ fn a_block_inside_one_is_rendered_with_it() {
 fn the_cart_page_as_it_is_plans_what_it_did() {
     let units = store(&same, &same);
     let build = pw_core::build::build(&units).unwrap_or_else(|e| panic!("builds: {e}"));
+    assert_eq!(build.refusals(), Vec::<String>::new());
     let plan = build
         .pages
         .iter()

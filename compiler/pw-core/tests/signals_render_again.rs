@@ -69,12 +69,7 @@ fn refused(src: &str) -> Vec<String> {
         "the checked store fixture builds: {:?}",
         built.as_ref().err()
     );
-    built
-        .unwrap()
-        .refusals()
-        .into_iter()
-        .filter(|r| r.contains("`t.P~ui`"))
-        .collect()
+    built.unwrap().refusals()
 }
 
 /// A store's items as one list, for a page over them: the store's own `Menu`
@@ -186,7 +181,7 @@ fn plan_of(markup: &str) -> pw_core::page_values::PageValues {
     // At its assert where it does not build, as the store fixture's beside it:
     // run 42825062947's control of `bind:value` failed here at an `expect`,
     // which the strict validator does not count.
-    let built = pw_core::build::build(&units);
+    let built = pw_core::program::build(&units);
     assert!(built.is_ok(), "builds: {:?}", built.as_ref().err());
     let Ok(built) = built else {
         unreachable!("asserted above")

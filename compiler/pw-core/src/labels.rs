@@ -337,14 +337,18 @@ impl Markup {
 
     /// The place that what is in `parts` of `def` has in each page: the body that no
     /// other shows, and what may shut it, there and in each view on the way. None,
-    /// where one page has it in two.
+    /// where one page has it in two. So has one that shows a body by two ways, and that
+    /// is told at the second: a view that shows itself in what may shut it has no end
+    /// of them.
     fn shut_in(&self, def: DefId, parts: &[NodeId]) -> Option<BTreeMap<DefId, Whereabouts>> {
         let mut out = BTreeMap::new();
         let mut left: Vec<Whereabouts> = vec![(def, parts.iter().map(|n| (def, *n)).collect())];
-        let mut seen = BTreeSet::new();
+        let mut seen: BTreeMap<DefId, Whereabouts> = BTreeMap::new();
         while let Some(at) = left.pop() {
-            if !seen.insert(at.clone()) {
-                continue;
+            match seen.insert(at.0, at.clone()) {
+                Some(was) if was != at => return None,
+                Some(_) => continue,
+                None => {}
             }
             let (def, shut) = &at;
             let Some(places) = self.places.get(def) else {
