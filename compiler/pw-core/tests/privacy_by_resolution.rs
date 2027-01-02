@@ -153,3 +153,32 @@ fn a_value_refused_a_shared_cache_is_reported_once() {
         );
     }
 }
+
+#[test]
+fn a_helper_is_read_however_it_is_named() {
+    // What a call makes of a key its callee states, and what a helper lets
+    // reach its log, are the declaration's to say. One found by its spelling
+    // is no declaration, and is taken to tell all it is given.
+    let calling = |helper: &str| {
+        reported(&format!(
+            "module t\n\nimport log\nimport secrets\n\
+             import capability.{{ Secret, Payments, Public }}\n\n\
+             fn sign(key: Secret<Payments>, word: String) -> String {{\n    \"signed\"\n}}\n\n\
+             fn signs(key: Secret<Payments>) -> () {{\n    log.public(sign(key, \"a\"))\n}}\n\n\
+             fn repeats(key: Secret<Payments>, word: String) -> () {{\n    log.public(word)\n}}\n\n\
+             fn f() -> () !{{ log<Public>, secret<Payments> }} {{\n    \
+             let token = secrets.payments()\n    {helper}\n}}\n"
+        ))
+    };
+    for t in ["", "t."] {
+        let quiet = calling(&format!("{t}signs(token)"));
+        assert!(quiet.is_empty(), "{t}: {quiet:#?}");
+        let quiet = calling(&format!("{t}repeats(token, \"a\")"));
+        assert!(quiet.is_empty(), "{t}: {quiet:#?}");
+        assert_eq!(
+            calling(&format!("{t}repeats(token, \"{{token}}\")")),
+            ["PW5006 cannot log a `Secret<Payments>` value at privacy level `Public`"],
+            "{t}"
+        );
+    }
+}

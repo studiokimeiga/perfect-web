@@ -138,8 +138,8 @@ MUTANTS = [
     (
         "a row's label is not its list's",
         LABELS,
-        "                let l = me.label(body, list);\n",
-        "                let l = Label::public();\n",
+        "                me.bind(body, Binder::Each(n), list, body.node_span(n));\n",
+        "                let _ = (n, list);\n",
     ),
     (
         "a computed or declared list loses its row typing",

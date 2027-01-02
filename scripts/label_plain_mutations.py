@@ -25,8 +25,8 @@ MUTANTS = [
         LABELS,
         # Re-anchored by ADR-0129: an argument carries into the result,
         # less a secret its parameter states.
-        "                            l = l.join(&self.label(body, value).given_to(&stated));",
-        "                            let _ = (value, stated);",
+        "                            l = l.join(&self.label(body, g.value).given_to(&stated));\n",
+        "                            let _ = (g, stated);\n",
     ),
     (
         "a pipe joins what it pipes beside its call",

@@ -137,26 +137,27 @@ MUTANTS = [
     (
         "a `for` loop's name carries no label",
         LABELS,
-        "                    } => (me.label(body, *iterable), vec![*p]),",
-        "                    } => (Label::public(), vec![*p]),",
+        "                    } => (*iterable, vec![*p]),\n",
+        "                    } => (*iterable, vec![*p].into_iter().filter(|_| false).collect()),\n",
     ),
     (
         "a lambda's parameters carry no label",
         LABELS,
-        "                            for p in params {\n                                for (q, span) in bound_binders(body, *p) {",
-        "                            for p in params.iter().filter(|_| false) {\n                                for (q, span) in bound_binders(body, *p) {",
+        "                    let label = label.join(&self.typed(b));\n"
+        "                    self.carry(b, label, span);\n",
+        "                    let _ = (&label, span);\n",
     ),
     (
         "an `{#each}` block's name carries no label",
         LABELS,
-        "                    me.bindings\n                        .entry(Binder::Each(n))\n                        .or_insert((l, body.node_span(n)));",
-        "                    let _ = (n, l);",
+        "                me.bind(body, Binder::Each(n), list, body.node_span(n));\n",
+        "                let _ = (n, list);\n",
     ),
     (
         "a name's label is not read through its binding",
         LABELS,
-        "            Expr::Name(n) => match self.types.lexical().binder(id) {",
-        "            Expr::Name(n) => match self.types.lexical().binder(id).filter(|_| false) {",
+        "            Expr::Name(n) => match self.types.lexical().binder(id) {\n                Some(b) => self\n                    .bindings",
+        "            Expr::Name(n) => match self.types.lexical().binder(id).filter(|_| false) {\n                Some(b) => self\n                    .bindings",
     ),
 ]
 

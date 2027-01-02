@@ -421,14 +421,16 @@ page Landing(id: StoreId) {
         let ws = Workspace::build(&hirs);
         let sigs = Signatures::build(&ws, &hirs);
         let facts = TypeFacts::build(&hirs, &sigs);
-        let made = crate::check::summaries(&hirs, &sigs);
+        let mut inference = crate::effects::Inference::new(&sigs, &ws);
+        inference.run(&hirs);
+        let made = crate::check::summaries(&hirs, &sigs, &inference);
         let def = ws.modules[0]
             .lookup_any(name)
             .expect("declaration identity");
         let sig = sigs
             .by_def(def)
             .expect("UI and term signatures are indexed");
-        let made = made.get(&def).cloned().unwrap_or_default();
+        let made = made.made.get(&def).cloned().unwrap_or_default();
         remote_support(&Interface::from(sig), &facts, &made)
     }
 

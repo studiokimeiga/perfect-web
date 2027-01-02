@@ -219,7 +219,7 @@ pub fn check(
     hirs: &[&Hir],
     unit: usize,
     sigs: &Signatures,
-    summaries: &BTreeMap<DefId, Label>,
+    summaries: &crate::labels::Summaries,
 ) -> Vec<Diagnostic> {
     let hir = hirs[unit];
     let kept = kept_signals(hirs);
@@ -283,7 +283,7 @@ fn kept_by_a_view(
     hirs: &[&Hir],
     sigs: &Signatures,
     kept: &BTreeMap<DefId, Kept>,
-    summaries: &BTreeMap<DefId, Label>,
+    summaries: &crate::labels::Summaries,
     (unit, id): (usize, DeclId),
     out: &mut Vec<Diagnostic>,
 ) {
@@ -339,7 +339,7 @@ fn keeps(
     hirs: &[&Hir],
     sigs: &Signatures,
     kept: &BTreeMap<DefId, Kept>,
-    summaries: &BTreeMap<DefId, Label>,
+    summaries: &crate::labels::Summaries,
     (view, prop, label): (DefId, &str, &Label),
     asked: &mut BTreeSet<(DefId, String)>,
 ) -> Option<DefId> {

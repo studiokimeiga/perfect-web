@@ -1,0 +1,1040 @@
+form	m = a	m = a
+form	m = k	m = k
+form	n = m	n = m
+form	m = if k == 0 { 1 } else { 2 }	m = if k == 0 { 1 } else { 2 }
+form	log.public("{m}")	out = "{out}{m},"
+form	log.public("{n}")	out = "{out}{n},"
+form	log.public("{7}")	out = "{out}{7},"
+form	if k == 0 { return Ok(()) }	if k == 0 { return Ok("{out}!") }
+form	if a == 0 { return Ok(()) }	if a == 0 { return Ok("{out}!") }
+form	if k == 0 { m = 1 } else { n = 1 }	if k == 0 { m = 1 } else { n = 1 }
+form	let u = same(k, 0)?	let u = same(k, 0, "{out}!")?
+form	if a == 0 { let u = same(m, 1)? }	if a == 0 { let u = same(m, 1, "{out}!")? }
+form	for i in List.range(0, k) { n = n + 1 }	for i in List.range(0, k) { n = n + 1 }
+form	for i in List.range(0, a) { log.public("{i}") }	for i in List.range(0, a) { out = "{out}{i}," }
+form	for i in List.range(0, 2) { log.public("{n}"); n = m; m = k }	for i in List.range(0, 2) { out = "{out}{n},"; n = m; m = k }
+form	if k == 0 { let b = a; m = b }	if k == 0 { let b = a; m = b }
+checked	alone	0	0	AAAAAAAAAAAAAA-A
+checked	alone	0	1	AAAALAAAAAAAAALA
+checked	alone	0	2	AAAAAAAAAAAAAA-A
+checked	alone	0	3	AAAALAAAAAAAAALA
+checked	alone	0	4	A-A-AAAAA-AAAA--
+checked	alone	0	5	AAAAAAAAA-AA-A-A
+checked	alone	0	6	AAAAAAAAAAAAAA-A
+checked	alone	0	7	AAAALLLAAAAAALLA
+checked	alone	0	8	AAAAAAAAAAAAAA-A
+checked	alone	0	9	AAAALLAAAAAAAALA
+checked	alone	0	10	AAAALLLAAAAAALLA
+checked	alone	0	11	AAAAAAAAAAAAAA-A
+checked	alone	0	12	AAAAALAAAAAAAALA
+checked	alone	0	13	AAAAAAAAAAAAAA-A
+checked	alone	0	14	----LL--------L-
+checked	alone	0	15	AAAA-AAAAAAAAA-A
+checked	alone	1	0	AAAA-AAAAAAAAA-A
+checked	alone	1	1	AAAALAAAAAAAAALA
+checked	alone	1	2	AAAALLAAAAAAAALA
+checked	alone	1	3	AAAALAAAAAAAAALA
+checked	alone	1	4	LLLLLLLLLLLLLLLL
+checked	alone	1	5	AA-ALAAAA-AA-ALA
+checked	alone	1	6	AAAALAAAAAAAAALA
+checked	alone	1	7	AAAALLLAAAAAALLA
+checked	alone	1	8	AAAALAAAAAAAAALA
+checked	alone	1	9	AAAALLAAAAAAAALA
+checked	alone	1	10	AAAALLLAAAAAALLA
+checked	alone	1	11	AAAALLLAAAAAA-LA
+checked	alone	1	12	AAAALLAAAAAAAALA
+checked	alone	1	13	AAAALAAAAAAAAALA
+checked	alone	1	14	LLLLLLLLLLLLLLLL
+checked	alone	1	15	AAAALAAAAAAAAALA
+checked	alone	2	0	AAAAAAAAAAAAAA-A
+checked	alone	2	1	AAAAL-AAAAAAAALA
+checked	alone	2	2	AAAAAAAAAAAAAA-A
+checked	alone	2	3	AAAAL-AAAAAAAALA
+checked	alone	2	4	A-A-AAAAA-AAAA--
+checked	alone	2	5	A-A-AAAAA-AA-A--
+checked	alone	2	6	AAAAAAAAAAAAAA-A
+checked	alone	2	7	AAAALLLAAAAAALLA
+checked	alone	2	8	AAAAAAAAAAAAAA-A
+checked	alone	2	9	AAAALLAAAAAAAALA
+checked	alone	2	10	AAAALLLAAAAAALLA
+checked	alone	2	11	AAAAAAAAAAAAAA-A
+checked	alone	2	12	AAAAALAAAAAAAALA
+checked	alone	2	13	AAAAAAAAAAAAAA-A
+checked	alone	2	14	----LL--------L-
+checked	alone	2	15	AAAAL-AAAAAAAALA
+checked	alone	3	0	AAAA-AAAAAAAAA-A
+checked	alone	3	1	AAAALAAAAAAAAALA
+checked	alone	3	2	AAAALLAAAAAAAALA
+checked	alone	3	3	AAAALAAAAAAAAALA
+checked	alone	3	4	LLLLLLLLLLLLLLLL
+checked	alone	3	5	AA-ALAAAA-AA-ALA
+checked	alone	3	6	AAAALAAAAAAAAALA
+checked	alone	3	7	AAAALLLAAAAAALLA
+checked	alone	3	8	AAAALAAAAAAAAALA
+checked	alone	3	9	AAAALLAAAAAAAALA
+checked	alone	3	10	AAAALLLAAAAAALLA
+checked	alone	3	11	AAAALLLAAAAAA-LA
+checked	alone	3	12	AAAALLAAAAAAAALA
+checked	alone	3	13	AAAALAAAAAAAAALA
+checked	alone	3	14	LLLLLLLLLLLLLLLL
+checked	alone	3	15	AAAALAAAAAAAAALA
+checked	alone	4	0	A-A-AAAAA-AAAA--
+checked	alone	4	1	----L---------L-
+checked	alone	4	2	A-A-AAAAA-AAAA--
+checked	alone	4	3	----L---------L-
+checked	alone	4	4	A-A-AAAAA-AAAA--
+checked	alone	4	5	A-A-AAAAA-AA-A--
+checked	alone	4	6	A-A-AAAAA-AAAA--
+checked	alone	4	7	--A-LLLAA-AAALL-
+checked	alone	4	8	A-A-AAAAA-AAAA--
+checked	alone	4	9	----LL--------L-
+checked	alone	4	10	--A-LLLAA-AAALL-
+checked	alone	4	11	A-A-AAAAA-AAAA--
+checked	alone	4	12	A-A-ALAAA-AAAAL-
+checked	alone	4	13	A-A-AAAAA-AAAA--
+checked	alone	4	14	----LL--------L-
+checked	alone	4	15	----L---------L-
+checked	alone	5	0	AAAAAAAAA-AA-A-A
+checked	alone	5	1	AA-ALAAAA-AA-ALA
+checked	alone	5	2	A-A-AAAAA-AA-A--
+checked	alone	5	3	AA-ALAAAA-AA-ALA
+checked	alone	5	4	A-A-AAAAA-AA-A--
+checked	alone	5	5	AAAAAAAAA-AA-A-A
+checked	alone	5	6	AAAAAAAAA-AA-A-A
+checked	alone	5	7	AA-ALLLAA-AA-LLA
+checked	alone	5	8	AAAAAAAAA-AA-A-A
+checked	alone	5	9	----LL--------L-
+checked	alone	5	10	AA-ALLLAA-AA-LLA
+checked	alone	5	11	AAAAAAAAA-AA-A-A
+checked	alone	5	12	-----L--------L-
+checked	alone	5	13	AAAAAAAAA-AA-A-A
+checked	alone	5	14	----LL--------L-
+checked	alone	5	15	AA-ALAAAA-AA-ALA
+checked	alone	6	0	AAAAAAAAAAAAAA-A
+checked	alone	6	1	AAAALAAAAAAAAALA
+checked	alone	6	2	AAAAAAAAAAAAAA-A
+checked	alone	6	3	AAAALAAAAAAAAALA
+checked	alone	6	4	A-A-AAAAA-AAAA--
+checked	alone	6	5	AAAAAAAAA-AA-A-A
+checked	alone	6	6	AAAAAAAAAAAAAA-A
+checked	alone	6	7	AAAALLLAAAAAALLA
+checked	alone	6	8	AAAAAAAAAAAAAA-A
+checked	alone	6	9	AAAALLAAAAAAAALA
+checked	alone	6	10	AAAALLLAAAAAALLA
+checked	alone	6	11	AAAAAAAAAAAAAA-A
+checked	alone	6	12	AAAAALAAAAAAAALA
+checked	alone	6	13	AAAAAAAAAAAAAA-A
+checked	alone	6	14	----LL--------L-
+checked	alone	6	15	AAAALAAAAAAAAALA
+checked	alone	7	0	AAAALLLAAAAAALLA
+checked	alone	7	1	AAAALLLAAAAAALLA
+checked	alone	7	2	AAAALLLAAAAAALLA
+checked	alone	7	3	AAAALLLAAAAAALLA
+checked	alone	7	4	LLLLLLLLLLLLLLLL
+checked	alone	7	5	LLLLLLLLLLLLLLLL
+checked	alone	7	6	LLLLLLLLLLLLLLLL
+checked	alone	7	7	AAAALLLAAAAAALLA
+checked	alone	7	8	AAAALLLAAAAAALLA
+checked	alone	7	9	AAAALLLAAAAAALLA
+checked	alone	7	10	AAAA---AAAAAA--A
+checked	alone	7	11	AAAALLLAAAAAALLA
+checked	alone	7	12	AAAALLLAAAAAALLA
+checked	alone	7	13	LLLLLLLLLLLLLLLL
+checked	alone	7	14	LLLLLLLLLLLLLLLL
+checked	alone	7	15	AAAALLLAAAAAALLA
+checked	alone	8	0	AAAAAAAAAAAAAA-A
+checked	alone	8	1	AAAALAAAAAAAAALA
+checked	alone	8	2	AAAAAAAAAAAAAA-A
+checked	alone	8	3	AAAALAAAAAAAAALA
+checked	alone	8	4	A-A-AAAAA-AAAA--
+checked	alone	8	5	AAAAAAAAA-AA-A-A
+checked	alone	8	6	AAAAAAAAAAAAAA-A
+checked	alone	8	7	AAAALLLAAAAAALLA
+checked	alone	8	8	AAAAAAAAAAAAAA-A
+checked	alone	8	9	AAAALLAAAAAAAALA
+checked	alone	8	10	AAAALLLAAAAAALLA
+checked	alone	8	11	AAAAAAAAAAAAAA-A
+checked	alone	8	12	AAAAALAAAAAAAALA
+checked	alone	8	13	AAAAAAAAAAAAAA-A
+checked	alone	8	14	----LL--------L-
+checked	alone	8	15	AAAALAAAAAAAAALA
+checked	alone	9	0	AAAA-LAAAAAAAALA
+checked	alone	9	1	AAAALLAAAAAAAALA
+checked	alone	9	2	AAAALLAAAAAAAALA
+checked	alone	9	3	AAAALLAAAAAAAALA
+checked	alone	9	4	LLLLLLLLLLLLLLLL
+checked	alone	9	5	LLLLLLLLLLLLLLLL
+checked	alone	9	6	AAAALLAAAAAAAALA
+checked	alone	9	7	AAAALLLAAAAAALLA
+checked	alone	9	8	AAAALLAAAAAAAALA
+checked	alone	9	9	AAAALLAAAAAAAALA
+checked	alone	9	10	AAAALLLAAAAAALLA
+checked	alone	9	11	AAAALLLAAAAAA-LA
+checked	alone	9	12	AAAALLAAAAAAAALA
+checked	alone	9	13	AAAALLAAAAAAAALA
+checked	alone	9	14	LLLLLLLLLLLLLLLL
+checked	alone	9	15	AAAALLAAAAAAAALA
+checked	alone	10	0	AAAALLLAAAAAALLA
+checked	alone	10	1	AAAALLLAAAAAALLA
+checked	alone	10	2	AAAALLLAAAAAALLA
+checked	alone	10	3	AAAALLLAAAAAALLA
+checked	alone	10	4	LLLLLLLLLLLLLLLL
+checked	alone	10	5	LLLLLLLLLLLLLLLL
+checked	alone	10	6	LLLLLLLLLLLLLLLL
+checked	alone	10	7	AAAA---AAAAAA--A
+checked	alone	10	8	AAAALLLAAAAAALLA
+checked	alone	10	9	AAAALLLAAAAAALLA
+checked	alone	10	10	AAAALLLAAAAAALLA
+checked	alone	10	11	AAAALLLAAAAAALLA
+checked	alone	10	12	AAAALLLAAAAAALLA
+checked	alone	10	13	LLLLLLLLLLLLLLLL
+checked	alone	10	14	LLLLLLLLLLLLLLLL
+checked	alone	10	15	AAAALLLAAAAAALLA
+checked	alone	11	0	AAAAAAAAAAAAAA-A
+checked	alone	11	1	AAAAL--AAAAAA-LA
+checked	alone	11	2	AAAAAAAAAAAAAA-A
+checked	alone	11	3	AAAAL--AAAAAA-LA
+checked	alone	11	4	A-A-AAAAA-AAAA--
+checked	alone	11	5	A-A-AAAAA-AA-A--
+checked	alone	11	6	A-A-AAAAA-AAAA--
+checked	alone	11	7	AAAALLLAAAAAALLA
+checked	alone	11	8	AAAAAAAAAAAAAA-A
+checked	alone	11	9	AAAALL-AAAAAA-LA
+checked	alone	11	10	AAAALLLAAAAAALLA
+checked	alone	11	11	AAAAAAAAAAAAAA-A
+checked	alone	11	12	AAAAALAAAAAAAALA
+checked	alone	11	13	A-A-AAAAA-AAAA--
+checked	alone	11	14	----LL--------L-
+checked	alone	11	15	AAAAL--AAAAAA-LA
+checked	alone	12	0	AAAAALAAAAAAAALA
+checked	alone	12	1	AAAALLAAAAAAAALA
+checked	alone	12	2	AAAAA-AAAAAAAA-A
+checked	alone	12	3	AAAALLAAAAAAAALA
+checked	alone	12	4	A-A-ALAAA-AAAAL-
+checked	alone	12	5	LLLLLLLLLLLLLLLL
+checked	alone	12	6	AAAAALAAAAAAAALA
+checked	alone	12	7	AAAALLLAAAAAALLA
+checked	alone	12	8	AAAAALAAAAAAAALA
+checked	alone	12	9	AAAALLAAAAAAAALA
+checked	alone	12	10	AAAALLLAAAAAALLA
+checked	alone	12	11	AAAAALAAAAAAAALA
+checked	alone	12	12	AAAAALAAAAAAAALA
+checked	alone	12	13	AAAAALAAAAAAAALA
+checked	alone	12	14	LLLLLLLLLLLLLLLL
+checked	alone	12	15	AAAALLAAAAAAAALA
+checked	alone	13	0	AAAAAAAAAAAAAA-A
+checked	alone	13	1	AAAALAAAAAAAAALA
+checked	alone	13	2	AAAAAAAAAAAAAA-A
+checked	alone	13	3	AAAALAAAAAAAAALA
+checked	alone	13	4	A-A-AAAAA-AAAA--
+checked	alone	13	5	AAAAAAAAA-AA-A-A
+checked	alone	13	6	AAAAAAAAAAAAAA-A
+checked	alone	13	7	AAAALLLAAAAAALLA
+checked	alone	13	8	AAAAAAAAAAAAAA-A
+checked	alone	13	9	AAAALLAAAAAAAALA
+checked	alone	13	10	AAAALLLAAAAAALLA
+checked	alone	13	11	AAAAAAAAAAAAAA-A
+checked	alone	13	12	AAAAALAAAAAAAALA
+checked	alone	13	13	AAAAAAAAAAAAAA-A
+checked	alone	13	14	----LL--------L-
+checked	alone	13	15	AAAALAAAAAAAAALA
+checked	alone	14	0	-----L--------L-
+checked	alone	14	1	----LL--------L-
+checked	alone	14	2	----LL--------L-
+checked	alone	14	3	----LL--------L-
+checked	alone	14	4	LLLLLLLLLLLLLLLL
+checked	alone	14	5	LLLLLLLLLLLLLLLL
+checked	alone	14	6	----LL--------L-
+checked	alone	14	7	----LLL------LL-
+checked	alone	14	8	----LL--------L-
+checked	alone	14	9	----LL--------L-
+checked	alone	14	10	----LLL------LL-
+checked	alone	14	11	----LLL-------L-
+checked	alone	14	12	----LL--------L-
+checked	alone	14	13	----LL--------L-
+checked	alone	14	14	LLLLLLLLLLLLLLLL
+checked	alone	14	15	----LL--------L-
+checked	alone	15	0	AAAA-AAAAAAAAA-A
+checked	alone	15	1	AAAALAAAAAAAAALA
+checked	alone	15	2	AAAALLAAAAAAAALA
+checked	alone	15	3	AAAALAAAAAAAAALA
+checked	alone	15	4	LLLLLLLLLLLLLLLL
+checked	alone	15	5	AA-ALAAAA-AA-ALA
+checked	alone	15	6	AAAALAAAAAAAAALA
+checked	alone	15	7	AAAALLLAAAAAALLA
+checked	alone	15	8	AAAALAAAAAAAAALA
+checked	alone	15	9	AAAALLAAAAAAAALA
+checked	alone	15	10	AAAALLLAAAAAALLA
+checked	alone	15	11	AAAAL--AAAAAA-LA
+checked	alone	15	12	AAAALLAAAAAAAALA
+checked	alone	15	13	AAAALAAAAAAAAALA
+checked	alone	15	14	LLLLLLLLLLLLLLLL
+checked	alone	15	15	AAAALAAAAAAAAALA
+checked	loop	0	0	AAAAAAAAAAAAAALA
+checked	loop	0	1	AAAALAAAAAAAAALA
+checked	loop	0	2	AAAAAAAAAAAAAA-A
+checked	loop	0	3	AAAALAAAAAAAAALA
+checked	loop	0	4	A-A-AAALA-LAAAL-
+checked	loop	0	5	AAAAAAALALLALALA
+checked	loop	0	6	AAAAAAALAALAAALA
+checked	loop	0	7	AAAALLLAAAAAALLA
+checked	loop	0	8	AAAAAAAAAAAAAALA
+checked	loop	0	9	AAAALLAAAAAAAALA
+checked	loop	0	10	AAAALLLAAAAAALLA
+checked	loop	0	11	AAAAAAAAAAAAAALA
+checked	loop	0	12	AAAAALAAAAAAAALA
+checked	loop	0	13	AAAAAAALAALAAALA
+checked	loop	0	14	LLLLLLLLLLLLLLLL
+checked	loop	0	15	AAAA-AAAAAAAAALA
+checked	loop	1	0	AAAA-AAAAAAAAALA
+checked	loop	1	1	AAAALAAAAAAAAALA
+checked	loop	1	2	AAAALLAAAAAAAALA
+checked	loop	1	3	AAAALAAAAAAAAALA
+checked	loop	1	4	LLLLLLLLLLLLLLLL
+checked	loop	1	5	AALALAALALLLLALA
+checked	loop	1	6	AAAALAALAALLAALA
+checked	loop	1	7	AAAALLLAAAAAALLA
+checked	loop	1	8	AAAALAAAAAAAAALA
+checked	loop	1	9	AAAALLAAAAAAAALA
+checked	loop	1	10	AAAALLLAAAAAALLA
+checked	loop	1	11	AAAALLLAAAAAA-LA
+checked	loop	1	12	AAAALLAAAAAAAALA
+checked	loop	1	13	AAAALAALAAL-AALA
+checked	loop	1	14	LLLLLLLLLLLLLLLL
+checked	loop	1	15	AAAALAAAAAAAAALA
+checked	loop	2	0	AAAAAAAAAAAAAALA
+checked	loop	2	1	AAAALLAAAAAAAALA
+checked	loop	2	2	AAAAAAAAAAAAAALA
+checked	loop	2	3	AAAALLAAAAAAAALA
+checked	loop	2	4	ALALAAALALLAAALL
+checked	loop	2	5	ALALAAALALLA-ALL
+checked	loop	2	6	AAAAAAALAALAAALA
+checked	loop	2	7	AAAALLLAAAAAALLA
+checked	loop	2	8	AAAAAAAAAAAAAALA
+checked	loop	2	9	AAAALLAAAAAAAALA
+checked	loop	2	10	AAAALLLAAAAAALLA
+checked	loop	2	11	AAAAAAAAAAAAAALA
+checked	loop	2	12	AAAAALAAAAAAAALA
+checked	loop	2	13	AAAAAAALAALAAALA
+checked	loop	2	14	-LLLLLLLLLLLLLLL
+checked	loop	2	15	AAAALLAAAAAAAALA
+checked	loop	3	0	AAAA-AAAAAAAAALA
+checked	loop	3	1	AAAALAAAAAAAAALA
+checked	loop	3	2	AAAALLAAAAAAAALA
+checked	loop	3	3	AAAALAAAAAAAAALA
+checked	loop	3	4	LLLLLLLLLLLLLLLL
+checked	loop	3	5	AALALAALALLLLALA
+checked	loop	3	6	AAAALAALAALLAALA
+checked	loop	3	7	AAAALLLAAAAAALLA
+checked	loop	3	8	AAAALAAAAAAAAALA
+checked	loop	3	9	AAAALLAAAAAAAALA
+checked	loop	3	10	AAAALLLAAAAAALLA
+checked	loop	3	11	AAAALLLAAAAAA-LA
+checked	loop	3	12	AAAALLAAAAAAAALA
+checked	loop	3	13	AAAALAALAAL-AALA
+checked	loop	3	14	LLLLLLLLLLLLLLLL
+checked	loop	3	15	AAAALAAAAAAAAALA
+checked	loop	4	0	ALALAAALALLAAAL-
+checked	loop	4	1	-LLLLLLLLLLLLLLL
+checked	loop	4	2	ALALAAALALLAAALL
+checked	loop	4	3	-LLLLLLLLLLLLLLL
+checked	loop	4	4	ALALAAALALLAAALL
+checked	loop	4	5	ALALAAALALLALALL
+checked	loop	4	6	ALALAAALALLAAALL
+checked	loop	4	7	LLLLLLLLLL-LLLLL
+checked	loop	4	8	ALALAAALALLAAALL
+checked	loop	4	9	-LLLLLLLLLLLLLLL
+checked	loop	4	10	LLLLLLL-LLLLLLLL
+checked	loop	4	11	ALALAAALALLAAALL
+checked	loop	4	12	ALALALALALLAAALL
+checked	loop	4	13	ALALAAALALLAAALL
+checked	loop	4	14	LLLLLLLLLLLLLLLL
+checked	loop	4	15	-LLLLLLLLLLLLLLL
+checked	loop	5	0	AAAAAAALALLALALA
+checked	loop	5	1	AALALAALALLLLALA
+checked	loop	5	2	ALALAAALALLALALL
+checked	loop	5	3	AALALAALALLLLALA
+checked	loop	5	4	ALALAAALALLALALL
+checked	loop	5	5	AAAAAAALALLALALA
+checked	loop	5	6	AAAAAAALALLALALA
+checked	loop	5	7	LLLLLLLLLL-LLLLL
+checked	loop	5	8	AAAAAAALALLALALA
+checked	loop	5	9	LLLLLLLLLLLLLLLL
+checked	loop	5	10	LLLLLLL-LLLLLLLL
+checked	loop	5	11	A-A-AAALALLALAL-
+checked	loop	5	12	LL-LLLLLLLLLLLLL
+checked	loop	5	13	AAAAAAALALLALALA
+checked	loop	5	14	LLLLLLLLLLLLLLLL
+checked	loop	5	15	AALALAALALL-LALA
+checked	loop	6	0	AAAAAAALAALAAALA
+checked	loop	6	1	AAAALAALAALLAALA
+checked	loop	6	2	AAAAAAALAALAAALA
+checked	loop	6	3	AAAALAALAALLAALA
+checked	loop	6	4	ALALAAALALLAAALL
+checked	loop	6	5	AAAAAAALALLALALA
+checked	loop	6	6	AAAAAAALAALAAALA
+checked	loop	6	7	LLLLLLLLLL-LLLLL
+checked	loop	6	8	AAAAAAALAALAAALA
+checked	loop	6	9	AAAALLALAALLAALA
+checked	loop	6	10	LLLLLLL-LLLLLLLL
+checked	loop	6	11	A-A-AAALA-LAAAL-
+checked	loop	6	12	AAAAALALAALAAALA
+checked	loop	6	13	AAAAAAALAALAAALA
+checked	loop	6	14	LLLLLLLLLLLLLLLL
+checked	loop	6	15	AAAALAALAAL-AALA
+checked	loop	7	0	AAAALLLAAAAAALLA
+checked	loop	7	1	AAAALLLAAAAAALLA
+checked	loop	7	2	AAAALLLAAAAAALLA
+checked	loop	7	3	AAAALLLAAAAAALLA
+checked	loop	7	4	LLLLLLLLLLLLLLLL
+checked	loop	7	5	LLLLLLLLLLLLLLLL
+checked	loop	7	6	LLLLLLLLLLLLLLLL
+checked	loop	7	7	AAAALLLAAAAAALLA
+checked	loop	7	8	AAAALLLAAAAAALLA
+checked	loop	7	9	AAAALLLAAAAAALLA
+checked	loop	7	10	AAAA---AAAAAA--A
+checked	loop	7	11	AAAALLLAAAAAALLA
+checked	loop	7	12	AAAALLLAAAAAALLA
+checked	loop	7	13	LLLLLLLLLLLLLLLL
+checked	loop	7	14	LLLLLLLLLLLLLLLL
+checked	loop	7	15	AAAALLLAAAAAALLA
+checked	loop	8	0	AAAAAAAAAAAAAALA
+checked	loop	8	1	AAAALAAAAAAAAALA
+checked	loop	8	2	AAAAAAAAAAAAAALA
+checked	loop	8	3	AAAALAAAAAAAAALA
+checked	loop	8	4	ALALAAALALLAAALL
+checked	loop	8	5	AAAAAAALALLALALA
+checked	loop	8	6	AAAAAAALAALAAALA
+checked	loop	8	7	AAAALLLAAAAAALLA
+checked	loop	8	8	AAAAAAAAAAAAAALA
+checked	loop	8	9	AAAALLAAAAAAAALA
+checked	loop	8	10	AAAALLLAAAAAALLA
+checked	loop	8	11	AAAAAAAAAAAAAALA
+checked	loop	8	12	AAAAALAAAAAAAALA
+checked	loop	8	13	AAAAAAALAALAAALA
+checked	loop	8	14	LLLLLLLLLLLLLLLL
+checked	loop	8	15	AAAALAAAAAAAAALA
+checked	loop	9	0	AAAA-LAAAAAAAALA
+checked	loop	9	1	AAAALLAAAAAAAALA
+checked	loop	9	2	AAAALLAAAAAAAALA
+checked	loop	9	3	AAAALLAAAAAAAALA
+checked	loop	9	4	LLLLLLLLLLLLLLLL
+checked	loop	9	5	LLLLLLLLLLLLLLLL
+checked	loop	9	6	AAAALLALAALLAALA
+checked	loop	9	7	AAAALLLAAAAAALLA
+checked	loop	9	8	AAAALLAAAAAAAALA
+checked	loop	9	9	AAAALLAAAAAAAALA
+checked	loop	9	10	AAAALLLAAAAAALLA
+checked	loop	9	11	AAAALLLAAAAAA-LA
+checked	loop	9	12	AAAALLAAAAAAAALA
+checked	loop	9	13	AAAALLALAAL-AALA
+checked	loop	9	14	LLLLLLLLLLLLLLLL
+checked	loop	9	15	AAAALLAAAAAAAALA
+checked	loop	10	0	AAAALLLAAAAAALLA
+checked	loop	10	1	AAAALLLAAAAAALLA
+checked	loop	10	2	AAAALLLAAAAAALLA
+checked	loop	10	3	AAAALLLAAAAAALLA
+checked	loop	10	4	LLLLLLLLLLLLLLLL
+checked	loop	10	5	LLLLLLLLLLLLLLLL
+checked	loop	10	6	LLLLLLLLLLLLLLLL
+checked	loop	10	7	AAAA---AAAAAA--A
+checked	loop	10	8	AAAALLLAAAAAALLA
+checked	loop	10	9	AAAALLLAAAAAALLA
+checked	loop	10	10	AAAALLLAAAAAALLA
+checked	loop	10	11	AAAALLLAAAAAALLA
+checked	loop	10	12	AAAALLLAAAAAALLA
+checked	loop	10	13	LLLLLLLLLLLLLLLL
+checked	loop	10	14	LLLLLLLLLLLLLLLL
+checked	loop	10	15	AAAALLLAAAAAALLA
+checked	loop	11	0	AAAAAAAAAAAAAALA
+checked	loop	11	1	AAAAL--AAAAAA-LA
+checked	loop	11	2	AAAAAAAAAAAAAALA
+checked	loop	11	3	AAAAL--AAAAAA-LA
+checked	loop	11	4	ALALAAALALLAAALL
+checked	loop	11	5	A-A-AAALALLALAL-
+checked	loop	11	6	A-A-AAALA-LAAAL-
+checked	loop	11	7	AAAALLLAAAAAALLA
+checked	loop	11	8	AAAAAAAAAAAAAALA
+checked	loop	11	9	AAAALL-AAAAAA-LA
+checked	loop	11	10	AAAALLLAAAAAALLA
+checked	loop	11	11	AAAAAAAAAAAAAALA
+checked	loop	11	12	AAAAALAAAAAAAALA
+checked	loop	11	13	A-A-AAALA-LAAAL-
+checked	loop	11	14	LLLLLLLLLLLLLLLL
+checked	loop	11	15	AAAAL--AAAAAA-LA
+checked	loop	12	0	AAAAALAAAAAAAALA
+checked	loop	12	1	AAAALLAAAAAAAALA
+checked	loop	12	2	AAAAA-AAAAAAAALA
+checked	loop	12	3	AAAALLAAAAAAAALA
+checked	loop	12	4	ALALALALALLAAALL
+checked	loop	12	5	LLLLLLLLLLLLLLLL
+checked	loop	12	6	AAAAALALAALAAALA
+checked	loop	12	7	AAAALLLAAAAAALLA
+checked	loop	12	8	AAAAALAAAAAAAALA
+checked	loop	12	9	AAAALLAAAAAAAALA
+checked	loop	12	10	AAAALLLAAAAAALLA
+checked	loop	12	11	AAAAALAAAAAAAALA
+checked	loop	12	12	AAAAALAAAAAAAALA
+checked	loop	12	13	AAAAALALAALAAALA
+checked	loop	12	14	LLLLLLLLLLLLLLLL
+checked	loop	12	15	AAAALLAAAAAAAALA
+checked	loop	13	0	AAAAAAALAALAAALA
+checked	loop	13	1	AAAALAALAAL-AALA
+checked	loop	13	2	AAAAAAALAALAAALA
+checked	loop	13	3	AAAALAALAAL-AALA
+checked	loop	13	4	ALALAAALALLAAALL
+checked	loop	13	5	AAAAAAALALLALALA
+checked	loop	13	6	AAAAAAALAALAAALA
+checked	loop	13	7	LLLLLLLLLL-LLLLL
+checked	loop	13	8	AAAAAAALAALAAALA
+checked	loop	13	9	AAAALLALAAL-AALA
+checked	loop	13	10	LLLLLLL-LLLLLLLL
+checked	loop	13	11	A-A-AAALA-LAAAL-
+checked	loop	13	12	AAAAALALAALAAALA
+checked	loop	13	13	AAAAAAALAALAAALA
+checked	loop	13	14	LLLLLLLLLLLLLLLL
+checked	loop	13	15	AAAALAALAAL-AALA
+checked	loop	14	0	LL-LLLLLLLLLLLLL
+checked	loop	14	1	LLLLLLLLLLLLLLLL
+checked	loop	14	2	LLLLLLLLLLLLLLLL
+checked	loop	14	3	LLLLLLLLLLLLLLLL
+checked	loop	14	4	LLLLLLLLLLLLLLLL
+checked	loop	14	5	LLLLLLLLLLLLLLLL
+checked	loop	14	6	LLLLLLLLLLLLLLLL
+checked	loop	14	7	LLLLLLLLLL-LLLLL
+checked	loop	14	8	LLLLLLLLLLLLLLLL
+checked	loop	14	9	LLLLLLLLLLLLLLLL
+checked	loop	14	10	LLLLLLL-LLLLLLLL
+checked	loop	14	11	LLLLLLLLLLLLLLLL
+checked	loop	14	12	LLLLLLLLLLLLLLLL
+checked	loop	14	13	LLLLLLLLLLLLLLLL
+checked	loop	14	14	LLLLLLLLLLLLLLLL
+checked	loop	14	15	LLLLLLLLLLLLLLLL
+checked	loop	15	0	AAAA-AAAAAAAAALA
+checked	loop	15	1	AAAALAAAAAAAAALA
+checked	loop	15	2	AAAALLAAAAAAAALA
+checked	loop	15	3	AAAALAAAAAAAAALA
+checked	loop	15	4	LLLLLLLLLLLLLLLL
+checked	loop	15	5	AALALAALALL-LALA
+checked	loop	15	6	AAAALAALAAL-AALA
+checked	loop	15	7	AAAALLLAAAAAALLA
+checked	loop	15	8	AAAALAAAAAAAAALA
+checked	loop	15	9	AAAALLAAAAAAAALA
+checked	loop	15	10	AAAALLLAAAAAALLA
+checked	loop	15	11	AAAAL--AAAAAA-LA
+checked	loop	15	12	AAAALLAAAAAAAALA
+checked	loop	15	13	AAAALAALAAL-AALA
+checked	loop	15	14	LLLLLLLLLLLLLLLL
+checked	loop	15	15	AAAALAAAAAAAAALA
+run	alone	0	0	. . . . . . . . .
+run	alone	0	1	. . . . . . . . .
+run	alone	0	2	. . . . . . . . .
+run	alone	0	3	. . . . . . . . .
+run	alone	0	4	0,. 0,. 0,. 1,. 1,. 1,. 2,. 2,. 2,.
+run	alone	0	5	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	0	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	0	7	! . . ! . . ! . .
+run	alone	0	8	! ! ! . . . . . .
+run	alone	0	9	. . . . . . . . .
+run	alone	0	10	. ! ! . ! ! . ! !
+run	alone	0	11	! ! ! . . . . . .
+run	alone	0	12	. . . . . . . . .
+run	alone	0	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	0	14	0,0,. 0,0,. 0,0,. 0,1,. 0,1,. 0,1,. 0,2,. 0,2,. 0,2,.
+run	alone	0	15	. . . . . . . . .
+run	alone	1	0	. . . . . . . . .
+run	alone	1	1	. . . . . . . . .
+run	alone	1	2	. . . . . . . . .
+run	alone	1	3	. . . . . . . . .
+run	alone	1	4	0,. 1,. 2,. 0,. 1,. 2,. 0,. 1,. 2,.
+run	alone	1	5	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	1	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	1	7	! . . ! . . ! . .
+run	alone	1	8	! ! ! . . . . . .
+run	alone	1	9	. . . . . . . . .
+run	alone	1	10	. ! ! . ! ! . ! !
+run	alone	1	11	! . ! . . . . . .
+run	alone	1	12	. . . . . . . . .
+run	alone	1	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	1	14	0,0,. 0,1,. 0,2,. 0,0,. 0,1,. 0,2,. 0,0,. 0,1,. 0,2,.
+run	alone	1	15	. . . . . . . . .
+run	alone	2	0	. . . . . . . . .
+run	alone	2	1	. . . . . . . . .
+run	alone	2	2	. . . . . . . . .
+run	alone	2	3	. . . . . . . . .
+run	alone	2	4	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	2	5	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	2	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	2	7	! . . ! . . ! . .
+run	alone	2	8	! ! ! . . . . . .
+run	alone	2	9	. . . . . . . . .
+run	alone	2	10	. ! ! . ! ! . ! !
+run	alone	2	11	! ! ! . . . . . .
+run	alone	2	12	. . . . . . . . .
+run	alone	2	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	2	14	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	2	15	. . . . . . . . .
+run	alone	3	0	. . . . . . . . .
+run	alone	3	1	. . . . . . . . .
+run	alone	3	2	. . . . . . . . .
+run	alone	3	3	. . . . . . . . .
+run	alone	3	4	1,. 2,. 2,. 1,. 2,. 2,. 1,. 2,. 2,.
+run	alone	3	5	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	3	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	3	7	! . . ! . . ! . .
+run	alone	3	8	! ! ! . . . . . .
+run	alone	3	9	. . . . . . . . .
+run	alone	3	10	. ! ! . ! ! . ! !
+run	alone	3	11	. ! ! . . . . . .
+run	alone	3	12	. . . . . . . . .
+run	alone	3	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	3	14	0,1,. 0,2,. 0,2,. 0,1,. 0,2,. 0,2,. 0,1,. 0,2,. 0,2,.
+run	alone	3	15	. . . . . . . . .
+run	alone	4	0	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	1	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	2	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	3	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	4	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	4	5	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	4	6	0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,.
+run	alone	4	7	0,! 0,. 0,. 0,! 0,. 0,. 0,! 0,. 0,.
+run	alone	4	8	0,! 0,! 0,! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	9	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	10	0,. 0,! 0,! 0,. 0,! 0,! 0,. 0,! 0,!
+run	alone	4	11	0,! 0,! 0,! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	12	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	4	13	0,. 0,. 0,. 0,0,. 0,0,. 0,0,. 0,0,1,. 0,0,1,. 0,0,1,.
+run	alone	4	14	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	alone	4	15	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	0	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	1	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	2	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	3	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	4	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	5	5	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	5	6	0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,. 0,7,.
+run	alone	5	7	0,! 0,. 0,. 0,! 0,. 0,. 0,! 0,. 0,.
+run	alone	5	8	0,! 0,! 0,! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	9	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	10	0,. 0,! 0,! 0,. 0,! 0,! 0,. 0,! 0,!
+run	alone	5	11	0,! 0,! 0,! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	12	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	5	13	0,. 0,. 0,. 0,0,. 0,0,. 0,0,. 0,0,1,. 0,0,1,. 0,0,1,.
+run	alone	5	14	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	alone	5	15	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	6	0	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	1	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	2	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	3	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	4	7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,.
+run	alone	6	5	7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,. 7,0,.
+run	alone	6	6	7,7,. 7,7,. 7,7,. 7,7,. 7,7,. 7,7,. 7,7,. 7,7,. 7,7,.
+run	alone	6	7	7,! 7,. 7,. 7,! 7,. 7,. 7,! 7,. 7,.
+run	alone	6	8	7,! 7,! 7,! 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	9	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	10	7,. 7,! 7,! 7,. 7,! 7,! 7,. 7,! 7,!
+run	alone	6	11	7,! 7,! 7,! 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	12	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	6	13	7,. 7,. 7,. 7,0,. 7,0,. 7,0,. 7,0,1,. 7,0,1,. 7,0,1,.
+run	alone	6	14	7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,. 7,0,0,.
+run	alone	6	15	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	7	0	! . . ! . . ! . .
+run	alone	7	1	! . . ! . . ! . .
+run	alone	7	2	! . . ! . . ! . .
+run	alone	7	3	! . . ! . . ! . .
+run	alone	7	4	! 0,. 0,. ! 0,. 0,. ! 0,. 0,.
+run	alone	7	5	! 0,. 0,. ! 0,. 0,. ! 0,. 0,.
+run	alone	7	6	! 7,. 7,. ! 7,. 7,. ! 7,. 7,.
+run	alone	7	7	! . . ! . . ! . .
+run	alone	7	8	! ! ! ! . . ! . .
+run	alone	7	9	! . . ! . . ! . .
+run	alone	7	10	! ! ! ! ! ! ! ! !
+run	alone	7	11	! ! ! ! . . ! . .
+run	alone	7	12	! . . ! . . ! . .
+run	alone	7	13	! . . ! 0,. 0,. ! 0,1,. 0,1,.
+run	alone	7	14	! 0,0,. 0,0,. ! 0,0,. 0,0,. ! 0,0,. 0,0,.
+run	alone	7	15	! . . ! . . ! . .
+run	alone	8	0	! ! ! . . . . . .
+run	alone	8	1	! ! ! . . . . . .
+run	alone	8	2	! ! ! . . . . . .
+run	alone	8	3	! ! ! . . . . . .
+run	alone	8	4	! ! ! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	8	5	! ! ! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	8	6	! ! ! 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	8	7	! ! ! ! . . ! . .
+run	alone	8	8	! ! ! . . . . . .
+run	alone	8	9	! ! ! . . . . . .
+run	alone	8	10	! ! ! . ! ! . ! !
+run	alone	8	11	! ! ! . . . . . .
+run	alone	8	12	! ! ! . . . . . .
+run	alone	8	13	! ! ! 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	8	14	! ! ! 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	8	15	! ! ! . . . . . .
+run	alone	9	0	. . . . . . . . .
+run	alone	9	1	. . . . . . . . .
+run	alone	9	2	. . . . . . . . .
+run	alone	9	3	. . . . . . . . .
+run	alone	9	4	1,. 0,. 0,. 1,. 0,. 0,. 1,. 0,. 0,.
+run	alone	9	5	0,. 1,. 1,. 0,. 1,. 1,. 0,. 1,. 1,.
+run	alone	9	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	9	7	! . . ! . . ! . .
+run	alone	9	8	! ! ! . . . . . .
+run	alone	9	9	. . . . . . . . .
+run	alone	9	10	. ! ! . ! ! . ! !
+run	alone	9	11	. ! ! . . . . . .
+run	alone	9	12	. . . . . . . . .
+run	alone	9	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	9	14	0,1,. 1,0,. 1,0,. 0,1,. 1,0,. 1,0,. 0,1,. 1,0,. 1,0,.
+run	alone	9	15	. . . . . . . . .
+run	alone	10	0	. ! ! . ! ! . ! !
+run	alone	10	1	. ! ! . ! ! . ! !
+run	alone	10	2	. ! ! . ! ! . ! !
+run	alone	10	3	. ! ! . ! ! . ! !
+run	alone	10	4	0,. ! ! 0,. ! ! 0,. ! !
+run	alone	10	5	0,. ! ! 0,. ! ! 0,. ! !
+run	alone	10	6	7,. ! ! 7,. ! ! 7,. ! !
+run	alone	10	7	! ! ! ! ! ! ! ! !
+run	alone	10	8	! ! ! . ! ! . ! !
+run	alone	10	9	. ! ! . ! ! . ! !
+run	alone	10	10	. ! ! . ! ! . ! !
+run	alone	10	11	! ! ! . ! ! . ! !
+run	alone	10	12	. ! ! . ! ! . ! !
+run	alone	10	13	. ! ! 0,. ! ! 0,1,. ! !
+run	alone	10	14	0,0,. ! ! 0,0,. ! ! 0,0,. ! !
+run	alone	10	15	. ! ! . ! ! . ! !
+run	alone	11	0	! ! ! . . . . . .
+run	alone	11	1	! ! ! . . . . . .
+run	alone	11	2	! ! ! . . . . . .
+run	alone	11	3	! ! ! . . . . . .
+run	alone	11	4	! ! ! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	11	5	! ! ! 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	11	6	! ! ! 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	11	7	! ! ! ! . . ! . .
+run	alone	11	8	! ! ! . . . . . .
+run	alone	11	9	! ! ! . . . . . .
+run	alone	11	10	! ! ! . ! ! . ! !
+run	alone	11	11	! ! ! . . . . . .
+run	alone	11	12	! ! ! . . . . . .
+run	alone	11	13	! ! ! 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	11	14	! ! ! 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	11	15	! ! ! . . . . . .
+run	alone	12	0	. . . . . . . . .
+run	alone	12	1	. . . . . . . . .
+run	alone	12	2	. . . . . . . . .
+run	alone	12	3	. . . . . . . . .
+run	alone	12	4	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	12	5	0,. 1,. 2,. 0,. 1,. 2,. 0,. 1,. 2,.
+run	alone	12	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	12	7	! . . ! . . ! . .
+run	alone	12	8	! ! ! . . . . . .
+run	alone	12	9	. . . . . . . . .
+run	alone	12	10	. ! ! . ! ! . ! !
+run	alone	12	11	! ! ! . . . . . .
+run	alone	12	12	. . . . . . . . .
+run	alone	12	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	12	14	0,0,. 1,0,. 2,0,. 0,0,. 1,0,. 2,0,. 0,0,. 1,0,. 2,0,.
+run	alone	12	15	. . . . . . . . .
+run	alone	13	0	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	1	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	2	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	3	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	4	0,. 0,. 0,. 0,0,. 0,0,. 0,0,. 0,1,0,. 0,1,0,. 0,1,0,.
+run	alone	13	5	0,. 0,. 0,. 0,0,. 0,0,. 0,0,. 0,1,0,. 0,1,0,. 0,1,0,.
+run	alone	13	6	7,. 7,. 7,. 0,7,. 0,7,. 0,7,. 0,1,7,. 0,1,7,. 0,1,7,.
+run	alone	13	7	! . . 0,! 0,. 0,. 0,1,! 0,1,. 0,1,.
+run	alone	13	8	! ! ! 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	9	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	10	. ! ! 0,. 0,! 0,! 0,1,. 0,1,! 0,1,!
+run	alone	13	11	! ! ! 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	12	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	13	13	. . . 0,0,. 0,0,. 0,0,. 0,1,0,1,. 0,1,0,1,. 0,1,0,1,.
+run	alone	13	14	0,0,. 0,0,. 0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,0,. 0,1,0,0,. 0,1,0,0,.
+run	alone	13	15	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	14	0	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	1	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	2	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	3	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	4	0,0,0,. 0,0,1,. 0,0,2,. 0,0,0,. 0,0,1,. 0,0,2,. 0,0,0,. 0,0,1,. 0,0,2,.
+run	alone	14	5	0,0,0,. 0,0,1,. 0,0,2,. 0,0,0,. 0,0,1,. 0,0,2,. 0,0,0,. 0,0,1,. 0,0,2,.
+run	alone	14	6	0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,. 0,0,7,.
+run	alone	14	7	0,0,! 0,0,. 0,0,. 0,0,! 0,0,. 0,0,. 0,0,! 0,0,. 0,0,.
+run	alone	14	8	0,0,! 0,0,! 0,0,! 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	9	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	10	0,0,. 0,0,! 0,0,! 0,0,. 0,0,! 0,0,! 0,0,. 0,0,! 0,0,!
+run	alone	14	11	0,0,! 0,0,. 0,0,! 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	12	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	14	13	0,0,. 0,0,. 0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,1,. 0,0,0,1,. 0,0,0,1,.
+run	alone	14	14	0,0,0,0,. 0,0,1,1,. 0,0,2,2,. 0,0,0,0,. 0,0,1,1,. 0,0,2,2,. 0,0,0,0,. 0,0,1,1,. 0,0,2,2,.
+run	alone	14	15	0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,. 0,0,.
+run	alone	15	0	. . . . . . . . .
+run	alone	15	1	. . . . . . . . .
+run	alone	15	2	. . . . . . . . .
+run	alone	15	3	. . . . . . . . .
+run	alone	15	4	0,. 0,. 0,. 1,. 0,. 0,. 2,. 0,. 0,.
+run	alone	15	5	0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,. 0,.
+run	alone	15	6	7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,. 7,.
+run	alone	15	7	! . . ! . . ! . .
+run	alone	15	8	! ! ! . . . . . .
+run	alone	15	9	. . . . . . . . .
+run	alone	15	10	. ! ! . ! ! . ! !
+run	alone	15	11	! ! ! . . . . . .
+run	alone	15	12	. . . . . . . . .
+run	alone	15	13	. . . 0,. 0,. 0,. 0,1,. 0,1,. 0,1,.
+run	alone	15	14	0,0,. 0,0,. 0,0,. 0,1,. 0,0,. 0,0,. 0,2,. 0,0,. 0,0,.
+run	alone	15	15	. . . . . . . . .
+run	loop	0	0	. . . . . . . . .
+run	loop	0	1	. . . . . . . . .
+run	loop	0	2	. . . . . . . . .
+run	loop	0	3	. . . . . . . . .
+run	loop	0	4	0,0,0,. 0,0,0,. 0,0,0,. 1,1,1,. 1,1,1,. 1,1,1,. 2,2,2,. 2,2,2,. 2,2,2,.
+run	loop	0	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	0	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	0	7	! . . ! . . ! . .
+run	loop	0	8	! ! ! . . . . . .
+run	loop	0	9	. . . . . . . . .
+run	loop	0	10	. ! ! . ! ! . ! !
+run	loop	0	11	! ! ! . . . . . .
+run	loop	0	12	. . . . . . . . .
+run	loop	0	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	0	14	0,0,0,0,0,0,. 0,0,1,0,1,0,. 0,0,2,0,2,0,. 0,1,0,1,0,1,. 0,1,1,1,1,1,. 0,1,2,1,2,1,. 0,2,0,2,0,2,. 0,2,1,2,1,2,. 0,2,2,2,2,2,.
+run	loop	0	15	. . . . . . . . .
+run	loop	1	0	. . . . . . . . .
+run	loop	1	1	. . . . . . . . .
+run	loop	1	2	. . . . . . . . .
+run	loop	1	3	. . . . . . . . .
+run	loop	1	4	0,0,0,. 1,1,1,. 2,2,2,. 0,0,0,. 1,1,1,. 2,2,2,. 0,0,0,. 1,1,1,. 2,2,2,.
+run	loop	1	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	1	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	1	7	! . . ! . . ! . .
+run	loop	1	8	! ! ! . . . . . .
+run	loop	1	9	. . . . . . . . .
+run	loop	1	10	. ! ! . ! ! . ! !
+run	loop	1	11	! . ! . . . . . .
+run	loop	1	12	. . . . . . . . .
+run	loop	1	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	1	14	0,0,0,0,0,0,. 0,1,1,1,1,1,. 0,2,2,2,2,2,. 0,0,0,0,0,0,. 0,1,1,1,1,1,. 0,2,2,2,2,2,. 0,0,0,0,0,0,. 0,1,1,1,1,1,. 0,2,2,2,2,2,.
+run	loop	1	15	. . . . . . . . .
+run	loop	2	0	. . . . . . . . .
+run	loop	2	1	. . . . . . . . .
+run	loop	2	2	. . . . . . . . .
+run	loop	2	3	. . . . . . . . .
+run	loop	2	4	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	2	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	2	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	2	7	! . . ! . . ! . .
+run	loop	2	8	! ! ! . . . . . .
+run	loop	2	9	. . . . . . . . .
+run	loop	2	10	. ! ! . ! ! . ! !
+run	loop	2	11	! ! ! . . . . . .
+run	loop	2	12	. . . . . . . . .
+run	loop	2	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	2	14	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	2	15	. . . . . . . . .
+run	loop	3	0	. . . . . . . . .
+run	loop	3	1	. . . . . . . . .
+run	loop	3	2	. . . . . . . . .
+run	loop	3	3	. . . . . . . . .
+run	loop	3	4	1,1,1,. 2,2,2,. 2,2,2,. 1,1,1,. 2,2,2,. 2,2,2,. 1,1,1,. 2,2,2,. 2,2,2,.
+run	loop	3	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	3	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	3	7	! . . ! . . ! . .
+run	loop	3	8	! ! ! . . . . . .
+run	loop	3	9	. . . . . . . . .
+run	loop	3	10	. ! ! . ! ! . ! !
+run	loop	3	11	. ! ! . . . . . .
+run	loop	3	12	. . . . . . . . .
+run	loop	3	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	3	14	0,1,0,1,0,1,. 0,2,1,2,1,2,. 0,2,2,2,2,2,. 0,1,0,1,0,1,. 0,2,1,2,1,2,. 0,2,2,2,2,2,. 0,1,0,1,0,1,. 0,2,1,2,1,2,. 0,2,2,2,2,2,.
+run	loop	3	15	. . . . . . . . .
+run	loop	4	0	0,0,0,. 0,0,0,. 0,0,0,. 0,1,1,. 0,1,1,. 0,1,1,. 0,2,2,. 0,2,2,. 0,2,2,.
+run	loop	4	1	0,0,0,. 0,1,1,. 0,2,2,. 0,0,0,. 0,1,1,. 0,2,2,. 0,0,0,. 0,1,1,. 0,2,2,.
+run	loop	4	2	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	4	3	0,1,1,. 0,2,2,. 0,2,2,. 0,1,1,. 0,2,2,. 0,2,2,. 0,1,1,. 0,2,2,. 0,2,2,.
+run	loop	4	4	0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,.
+run	loop	4	5	0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,.
+run	loop	4	6	0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,.
+run	loop	4	7	0,! 0,0,0,. 0,0,0,. 0,! 0,0,0,. 0,0,0,. 0,! 0,0,0,. 0,0,0,.
+run	loop	4	8	0,! 0,! 0,! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	4	9	0,1,1,. 0,0,0,. 0,0,0,. 0,1,1,. 0,0,0,. 0,0,0,. 0,1,1,. 0,0,0,. 0,0,0,.
+run	loop	4	10	0,0,0,. 0,! 0,! 0,0,0,. 0,! 0,! 0,0,0,. 0,! 0,!
+run	loop	4	11	0,! 0,! 0,! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	4	12	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	4	13	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,1,0,0,1,0,0,1,. 0,0,1,0,0,1,0,0,1,. 0,0,1,0,0,1,0,0,1,.
+run	loop	4	14	0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,.
+run	loop	4	15	0,0,0,. 0,0,0,. 0,0,0,. 0,1,1,. 0,0,0,. 0,0,0,. 0,2,2,. 0,0,0,. 0,0,0,.
+run	loop	5	0	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	1	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	2	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	3	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	4	0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,.
+run	loop	5	5	0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,.
+run	loop	5	6	0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,.
+run	loop	5	7	0,! 0,0,0,. 0,0,0,. 0,! 0,0,0,. 0,0,0,. 0,! 0,0,0,. 0,0,0,.
+run	loop	5	8	0,! 0,! 0,! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	9	0,0,0,. 0,1,1,. 0,1,1,. 0,0,0,. 0,1,1,. 0,1,1,. 0,0,0,. 0,1,1,. 0,1,1,.
+run	loop	5	10	0,0,0,. 0,! 0,! 0,0,0,. 0,! 0,! 0,0,0,. 0,! 0,!
+run	loop	5	11	0,! 0,! 0,! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	5	12	0,0,0,. 0,1,2,. 0,2,4,. 0,0,0,. 0,1,2,. 0,2,4,. 0,0,0,. 0,1,2,. 0,2,4,.
+run	loop	5	13	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,1,0,0,1,0,0,1,. 0,0,1,0,0,1,0,0,1,. 0,0,1,0,0,1,0,0,1,.
+run	loop	5	14	0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,1,1,1,1,. 0,0,0,2,2,2,2,2,2,.
+run	loop	5	15	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	6	0	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	1	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	2	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	3	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	4	7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,.
+run	loop	6	5	7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,.
+run	loop	6	6	7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,. 7,7,7,7,7,7,.
+run	loop	6	7	7,! 7,7,7,. 7,7,7,. 7,! 7,7,7,. 7,7,7,. 7,! 7,7,7,. 7,7,7,.
+run	loop	6	8	7,! 7,! 7,! 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	9	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	10	7,7,7,. 7,! 7,! 7,7,7,. 7,! 7,! 7,7,7,. 7,! 7,!
+run	loop	6	11	7,! 7,! 7,! 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	12	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	6	13	7,7,7,. 7,7,7,. 7,7,7,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,7,0,7,0,. 7,0,1,7,0,1,7,0,1,. 7,0,1,7,0,1,7,0,1,. 7,0,1,7,0,1,7,0,1,.
+run	loop	6	14	7,0,0,7,0,0,7,0,0,. 7,0,0,7,1,1,7,1,1,. 7,0,0,7,2,2,7,2,2,. 7,0,0,7,0,0,7,0,0,. 7,0,0,7,1,1,7,1,1,. 7,0,0,7,2,2,7,2,2,. 7,0,0,7,0,0,7,0,0,. 7,0,0,7,1,1,7,1,1,. 7,0,0,7,2,2,7,2,2,.
+run	loop	6	15	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	7	0	! . . ! . . ! . .
+run	loop	7	1	! . . ! . . ! . .
+run	loop	7	2	! . . ! . . ! . .
+run	loop	7	3	! . . ! . . ! . .
+run	loop	7	4	! 0,0,0,. 0,0,0,. ! 0,0,0,. 0,0,0,. ! 0,0,0,. 0,0,0,.
+run	loop	7	5	! 0,0,0,. 0,0,0,. ! 0,0,0,. 0,0,0,. ! 0,0,0,. 0,0,0,.
+run	loop	7	6	! 7,7,7,. 7,7,7,. ! 7,7,7,. 7,7,7,. ! 7,7,7,. 7,7,7,.
+run	loop	7	7	! . . ! . . ! . .
+run	loop	7	8	! ! ! ! . . ! . .
+run	loop	7	9	! . . ! . . ! . .
+run	loop	7	10	! ! ! ! ! ! ! ! !
+run	loop	7	11	! ! ! ! . . ! . .
+run	loop	7	12	! . . ! . . ! . .
+run	loop	7	13	! . . ! 0,0,0,. 0,0,0,. ! 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	7	14	! 0,0,1,1,1,1,. 0,0,2,2,2,2,. ! 0,0,1,1,1,1,. 0,0,2,2,2,2,. ! 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	7	15	! . . ! . . ! . .
+run	loop	8	0	! ! ! . . . . . .
+run	loop	8	1	! ! ! . . . . . .
+run	loop	8	2	! ! ! . . . . . .
+run	loop	8	3	! ! ! . . . . . .
+run	loop	8	4	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	8	5	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	8	6	! ! ! 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	8	7	! ! ! ! . . ! . .
+run	loop	8	8	! ! ! . . . . . .
+run	loop	8	9	! ! ! . . . . . .
+run	loop	8	10	! ! ! . ! ! . ! !
+run	loop	8	11	! ! ! . . . . . .
+run	loop	8	12	! ! ! . . . . . .
+run	loop	8	13	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	8	14	! ! ! 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	8	15	! ! ! . . . . . .
+run	loop	9	0	. . . . . . . . .
+run	loop	9	1	. . . . . . . . .
+run	loop	9	2	. . . . . . . . .
+run	loop	9	3	. . . . . . . . .
+run	loop	9	4	1,1,1,. 0,0,0,. 0,0,0,. 1,1,1,. 0,0,0,. 0,0,0,. 1,1,1,. 0,0,0,. 0,0,0,.
+run	loop	9	5	0,0,0,. 1,1,1,. 1,1,1,. 0,0,0,. 1,1,1,. 1,1,1,. 0,0,0,. 1,1,1,. 1,1,1,.
+run	loop	9	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	9	7	! . . ! . . ! . .
+run	loop	9	8	! ! ! . . . . . .
+run	loop	9	9	. . . . . . . . .
+run	loop	9	10	. ! ! . ! ! . ! !
+run	loop	9	11	. ! ! . . . . . .
+run	loop	9	12	. . . . . . . . .
+run	loop	9	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	9	14	0,1,0,1,0,1,. 1,0,1,1,1,1,. 1,0,1,2,1,2,. 0,1,0,1,0,1,. 1,0,1,1,1,1,. 1,0,1,2,1,2,. 0,1,0,1,0,1,. 1,0,1,1,1,1,. 1,0,1,2,1,2,.
+run	loop	9	15	. . . . . . . . .
+run	loop	10	0	. ! ! . ! ! . ! !
+run	loop	10	1	. ! ! . ! ! . ! !
+run	loop	10	2	. ! ! . ! ! . ! !
+run	loop	10	3	. ! ! . ! ! . ! !
+run	loop	10	4	0,0,0,. ! ! 0,0,0,. ! ! 0,0,0,. ! !
+run	loop	10	5	0,0,0,. ! ! 0,0,0,. ! ! 0,0,0,. ! !
+run	loop	10	6	7,7,7,. ! ! 7,7,7,. ! ! 7,7,7,. ! !
+run	loop	10	7	! ! ! ! ! ! ! ! !
+run	loop	10	8	! ! ! . ! ! . ! !
+run	loop	10	9	. ! ! . ! ! . ! !
+run	loop	10	10	. ! ! . ! ! . ! !
+run	loop	10	11	! ! ! . ! ! . ! !
+run	loop	10	12	. ! ! . ! ! . ! !
+run	loop	10	13	. ! ! 0,0,0,. ! ! 0,1,0,1,0,1,. ! !
+run	loop	10	14	0,0,0,0,0,0,. ! ! 0,0,0,0,0,0,. ! ! 0,0,0,0,0,0,. ! !
+run	loop	10	15	. ! ! . ! ! . ! !
+run	loop	11	0	! ! ! . . . . . .
+run	loop	11	1	! ! ! . . . . . .
+run	loop	11	2	! ! ! . . . . . .
+run	loop	11	3	! ! ! . . . . . .
+run	loop	11	4	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	11	5	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	11	6	! ! ! 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	11	7	! ! ! ! . . ! . .
+run	loop	11	8	! ! ! . . . . . .
+run	loop	11	9	! ! ! . . . . . .
+run	loop	11	10	! ! ! . ! ! . ! !
+run	loop	11	11	! ! ! . . . . . .
+run	loop	11	12	! ! ! . . . . . .
+run	loop	11	13	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	11	14	! ! ! 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	11	15	! ! ! . . . . . .
+run	loop	12	0	. . . . . . . . .
+run	loop	12	1	. . . . . . . . .
+run	loop	12	2	. . . . . . . . .
+run	loop	12	3	. . . . . . . . .
+run	loop	12	4	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	12	5	0,0,0,. 1,2,3,. 2,4,6,. 0,0,0,. 1,2,3,. 2,4,6,. 0,0,0,. 1,2,3,. 2,4,6,.
+run	loop	12	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	12	7	! . . ! . . ! . .
+run	loop	12	8	! ! ! . . . . . .
+run	loop	12	9	. . . . . . . . .
+run	loop	12	10	. ! ! . ! ! . ! !
+run	loop	12	11	! ! ! . . . . . .
+run	loop	12	12	. . . . . . . . .
+run	loop	12	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	12	14	0,0,0,0,0,0,. 1,0,2,1,2,1,. 2,0,4,2,4,2,. 0,0,0,0,0,0,. 1,0,2,1,2,1,. 2,0,4,2,4,2,. 0,0,0,0,0,0,. 1,0,2,1,2,1,. 2,0,4,2,4,2,.
+run	loop	12	15	. . . . . . . . .
+run	loop	13	0	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	1	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	2	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	3	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	4	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,1,0,0,1,0,0,1,0,. 0,1,0,0,1,0,0,1,0,. 0,1,0,0,1,0,0,1,0,.
+run	loop	13	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,1,0,0,1,0,0,1,0,. 0,1,0,0,1,0,0,1,0,. 0,1,0,0,1,0,0,1,0,.
+run	loop	13	6	7,7,7,. 7,7,7,. 7,7,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,7,0,7,0,7,. 0,1,7,0,1,7,0,1,7,. 0,1,7,0,1,7,0,1,7,. 0,1,7,0,1,7,0,1,7,.
+run	loop	13	7	! . . 0,! 0,0,0,. 0,0,0,. 0,1,! 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	8	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	9	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	10	. ! ! 0,0,0,. 0,! 0,! 0,1,0,1,0,1,. 0,1,! 0,1,!
+run	loop	13	11	! ! ! 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	12	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	13	13	. . . 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,0,0,0,0,0,. 0,1,0,1,0,1,0,1,0,1,0,1,. 0,1,0,1,0,1,0,1,0,1,0,1,. 0,1,0,1,0,1,0,1,0,1,0,1,.
+run	loop	13	14	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,0,1,1,0,1,1,. 0,0,0,0,2,2,0,2,2,. 0,1,0,0,0,1,0,0,0,1,0,0,. 0,1,0,0,0,1,1,1,0,1,1,1,. 0,1,0,0,0,1,2,2,0,1,2,2,.
+run	loop	13	15	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	14	0	0,0,0,0,0,0,. 0,0,1,0,1,0,. 0,0,2,0,2,0,. 0,0,0,1,0,1,. 0,0,1,1,1,1,. 0,0,2,1,2,1,. 0,0,0,2,0,2,. 0,0,1,2,1,2,. 0,0,2,2,2,2,.
+run	loop	14	1	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	14	2	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	14	3	0,0,0,1,0,1,. 0,0,1,2,1,2,. 0,0,2,2,2,2,. 0,0,0,1,0,1,. 0,0,1,2,1,2,. 0,0,2,2,2,2,. 0,0,0,1,0,1,. 0,0,1,2,1,2,. 0,0,2,2,2,2,.
+run	loop	14	4	0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,.
+run	loop	14	5	0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,.
+run	loop	14	6	0,0,7,0,0,7,0,0,7,. 0,0,7,1,1,7,1,1,7,. 0,0,7,2,2,7,2,2,7,. 0,0,7,0,0,7,0,0,7,. 0,0,7,1,1,7,1,1,7,. 0,0,7,2,2,7,2,2,7,. 0,0,7,0,0,7,0,0,7,. 0,0,7,1,1,7,1,1,7,. 0,0,7,2,2,7,2,2,7,.
+run	loop	14	7	0,0,! 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,! 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,! 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	14	8	0,0,! 0,0,! 0,0,! 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	14	9	0,0,0,1,0,1,. 0,0,1,1,1,1,. 0,0,1,2,1,2,. 0,0,0,1,0,1,. 0,0,1,1,1,1,. 0,0,1,2,1,2,. 0,0,0,1,0,1,. 0,0,1,1,1,1,. 0,0,1,2,1,2,.
+run	loop	14	10	0,0,0,0,0,0,. 0,0,! 0,0,! 0,0,0,0,0,0,. 0,0,! 0,0,! 0,0,0,0,0,0,. 0,0,! 0,0,!
+run	loop	14	11	0,0,! 0,0,1,1,1,1,. 0,0,! 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	14	12	0,0,0,0,0,0,. 0,0,2,1,2,1,. 0,0,4,2,4,2,. 0,0,0,0,0,0,. 0,0,2,1,2,1,. 0,0,4,2,4,2,. 0,0,0,0,0,0,. 0,0,2,1,2,1,. 0,0,4,2,4,2,.
+run	loop	14	13	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,0,0,0,0,0,0,. 0,0,0,1,1,0,1,1,0,. 0,0,0,2,2,0,2,2,0,. 0,0,0,1,0,0,0,1,0,0,0,1,. 0,0,0,1,1,1,0,1,1,1,0,1,. 0,0,0,1,2,2,0,1,2,2,0,1,.
+run	loop	14	14	0,0,0,0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,2,2,2,. 0,0,0,0,0,0,0,0,0,0,0,0,. 0,0,1,1,1,1,1,1,1,1,1,1,. 0,0,2,2,2,2,2,2,2,2,2,2,.
+run	loop	14	15	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,1,0,1,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,0,0,2,0,2,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	15	0	. . . . . . . . .
+run	loop	15	1	. . . . . . . . .
+run	loop	15	2	. . . . . . . . .
+run	loop	15	3	. . . . . . . . .
+run	loop	15	4	0,0,0,. 0,0,0,. 0,0,0,. 1,1,1,. 0,0,0,. 0,0,0,. 2,2,2,. 0,0,0,. 0,0,0,.
+run	loop	15	5	0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,. 0,0,0,.
+run	loop	15	6	7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,. 7,7,7,.
+run	loop	15	7	! . . ! . . ! . .
+run	loop	15	8	! ! ! . . . . . .
+run	loop	15	9	. . . . . . . . .
+run	loop	15	10	. ! ! . ! ! . ! !
+run	loop	15	11	! ! ! . . . . . .
+run	loop	15	12	. . . . . . . . .
+run	loop	15	13	. . . 0,0,0,. 0,0,0,. 0,0,0,. 0,1,0,1,0,1,. 0,1,0,1,0,1,. 0,1,0,1,0,1,.
+run	loop	15	14	0,0,0,0,0,0,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,1,0,1,0,1,. 0,0,1,1,1,1,. 0,0,2,2,2,2,. 0,2,0,2,0,2,. 0,0,1,1,1,1,. 0,0,2,2,2,2,.
+run	loop	15	15	. . . . . . . . .
