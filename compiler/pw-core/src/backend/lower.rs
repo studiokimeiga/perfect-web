@@ -1003,38 +1003,49 @@ pub fn pure_expr_of(
 /// **A type in a message, as the program writes it**: `Option<Line>`, never as
 /// this compiler holds it.
 pub(crate) fn written<'t>(sigs: &Signatures, ty: impl Into<Option<&'t Type>>) -> String {
-    fn name(sigs: &Signatures, ty: &Type) -> String {
-        let all = |types: &[Type]| {
-            let names: Vec<_> = types.iter().map(|t| name(sigs, t)).collect();
-            names.join(", ")
-        };
-        let of = |head: &str, types: &[Type]| match types {
-            [] => head.to_string(),
-            types => format!("{head}<{}>", all(types)),
-        };
-        match ty {
-            Type::Int => "Int".to_string(),
-            Type::Float => "Float".to_string(),
-            Type::Bool => "Bool".to_string(),
-            Type::Str => "String".to_string(),
-            Type::Unit => "()".to_string(),
-            Type::Nominal(def, args) => {
-                let path = sigs.path_of(*def).unwrap_or("a type of the program's");
-                of(path.rsplit('.').next().unwrap_or(path), args)
-            }
-            Type::Result(a, b) => format!("Result<{}, {}>", name(sigs, a), name(sigs, b)),
-            Type::Option(a) => format!("Option<{}>", name(sigs, a)),
-            Type::List(a) => format!("List<{}>", name(sigs, a)),
-            Type::Map(a, b) => format!("Map<{}, {}>", name(sigs, a), name(sigs, b)),
-            Type::Set(a) => format!("Set<{}>", name(sigs, a)),
-            Type::Function(params, result) => {
-                format!("fn({}) -> {}", all(params), name(sigs, result))
+    match ty.into() {
+        Some(ty) => format!("`{}`", spelled(&|def| sigs.path_of(def), ty)),
+        None => "a value of no known type".to_string(),
+    }
+}
+
+/// [`written`], where a compiled program is what there is to ask: a type it
+/// uses has its declaration's name.
+pub(crate) fn written_in(types: &[super::ir::TypeDef], ty: &Type) -> String {
+    let name = |def| {
+        let held = types.iter().find(|t| t.def == def);
+        held.map(|t| t.name.as_str())
+    };
+    format!("`{}`", spelled(&name, ty))
+}
+
+/// A type, spelled: each declared one by the last part of what `name_of` says.
+fn spelled<'n>(name_of: &dyn Fn(DefId) -> Option<&'n str>, ty: &Type) -> String {
+    let one = |ty: &Type| spelled(name_of, ty);
+    let all = |types: &[Type]| {
+        let names: Vec<_> = types.iter().map(one).collect();
+        names.join(", ")
+    };
+    match ty {
+        Type::Int => "Int".to_string(),
+        Type::Float => "Float".to_string(),
+        Type::Bool => "Bool".to_string(),
+        Type::Str => "String".to_string(),
+        Type::Unit => "()".to_string(),
+        Type::Nominal(def, args) => {
+            let path = name_of(*def).unwrap_or("a type of the program's");
+            let head = path.rsplit('.').next().unwrap_or(path);
+            match args.as_slice() {
+                [] => head.to_string(),
+                args => format!("{head}<{}>", all(args)),
             }
         }
-    }
-    match ty.into() {
-        Some(ty) => format!("`{}`", name(sigs, ty)),
-        None => "a value of no known type".to_string(),
+        Type::Result(a, b) => format!("Result<{}, {}>", one(a), one(b)),
+        Type::Option(a) => format!("Option<{}>", one(a)),
+        Type::List(a) => format!("List<{}>", one(a)),
+        Type::Map(a, b) => format!("Map<{}, {}>", one(a), one(b)),
+        Type::Set(a) => format!("Set<{}>", one(a)),
+        Type::Function(params, result) => format!("fn({}) -> {}", all(params), one(result)),
     }
 }
 
@@ -1303,9 +1314,10 @@ fn sendable_within(cx: &Context<'_>, t: &Type, on_the_way: &mut BTreeSet<DefId>)
         // 2026-10-13; W9's finding in NEXT 6b): `Option`'s and `Result`'s, a
         // case as its name and payload, `{ $case, value }`.
         Type::Option(t) => sendable_within(cx, t, on_the_way),
-        Type::Result(t, e) => {
-            sendable_within(cx, t, on_the_way) && sendable_within(cx, e, on_the_way)
-        }
+        // `()` in either, which is sent as no payload (ADR-0485).
+        Type::Result(t, e) => [t, e]
+            .into_iter()
+            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),
         Type::Nominal(def, _) => {
             let Some(d) = cx.sigs.type_decl(*def) else {
                 return false;
@@ -4911,10 +4923,12 @@ impl<'a> Lower<'a> {
         }
         match last {
             Some(v) => Lowering::Lowered(v),
+            // `None => {}`: a block that says nothing is the unit value too.
+            None if matches!(expected, None | Some(Type::Unit)) => Lowering::Lowered(self.unit()),
             None => Lowering::Unsupported {
                 construct: "an empty block",
                 span,
-                reason: "a function must produce a value".to_string(),
+                reason: "the block's value would be the unit value".to_string(),
             },
         }
     }

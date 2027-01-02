@@ -1304,7 +1304,7 @@ const renderer = (() => {
       case "bigint":
         return v.toString();
       case "number":
-        return Number.isFinite(v) ? String(v) : "";
+        return String(v);
       default:
         return v === null || v === undefined ? "" : null;
     }
@@ -1320,7 +1320,7 @@ const renderer = (() => {
       case "bigint":
         return v !== 0n;
       case "number":
-        return Number.isFinite(v) && v !== 0;
+        return v !== 0;
       case "string":
         return v !== "";
       default:
@@ -1963,10 +1963,8 @@ const renderer = (() => {
     if (!arm) throw unrepresented(`no arm renders ${v.$case}`);
     const held = Object.hasOwn(v, "value");
     let scoped = e;
-    if (arm.binding !== undefined && arm.binding !== null) {
-      if (!held) throw unrepresented(`${v.$case} has no payload to bind`);
-      scoped = named(scoped, arm.binding, v.value);
-    }
+    // `Ok(_)` of a `Result<Unit, E>` binds nothing (ADR-0485).
+    if (held && arm.binding !== undefined && arm.binding !== null) scoped = named(scoped, arm.binding, v.value);
     const fields = arm.fields ?? [];
     if (fields.length > 0) {
       const parts = held ? opened(v.value) : null;
@@ -2022,9 +2020,9 @@ const renderer = (() => {
   function captured(raw) {
     const v = opened(raw);
     if (isList(v)) return v.map(captured);
-    if (isVariant(v)) throw unrepresented(`${v.$case} cannot be captured by a handler`);
     if (isObject(v)) {
-      // Its fields. What a host computed for a row is the page's to show.
+      // Its fields, or a case's name and payload. What a host computed for a
+      // row is the page's to show.
       return new Map(Object.keys(v).filter((k) => !k.includes(".")).map((k) => [k, captured(v[k])]));
     }
     if (typeof v === "boolean") return String(v);
@@ -2034,6 +2032,8 @@ const renderer = (() => {
       }
       return v.toString();
     }
+    // A `Float` is its number, and the text of one that JSON has no number for (ADR-0133).
+    if (Number.isFinite(v)) return String(v);
     return JSON.stringify(shown(v));
   }
 

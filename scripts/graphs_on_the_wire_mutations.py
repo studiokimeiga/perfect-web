@@ -35,11 +35,24 @@ import producer_process
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RENDER = ROOT / "runtime/pw-render/src/lib.rs"
 JS = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
+LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 FIRST = ROOT / "compiler/pw-core/src/backend/signals.rs"
 HOST = ROOT / "runtime/pw-host/src/lib.rs"
 
 # (what, file, anchor, replacement)
 MUTANTS = [
+    (
+        "a type that contains itself is told as what holds it",
+        JS,
+        "                    return Some(ty.clone());\n",
+        "                    return Some(Type::List(Box::new(ty.clone())));\n",
+    ),
+    (
+        "a declared type is told by no name",
+        LOWER,
+        "        let held = types.iter().find(|t| t.def == def);\n",
+        "        let held = types.iter().find(|t| t.def == def && false);\n",
+    ),
     (
         "the renderer takes an earlier node",
         RENDER,
@@ -123,14 +136,14 @@ MUTANTS = [
     (
         "a signal is read as written nested",
         JS,
-        "                self.graphs = true;\n",
-        "                self.graphs = false;\n",
+        "                (self.graphs, self.own) = (true, true);\n",
+        "                (self.graphs, self.own) = (false, true);\n",
     ),
     (
         "a captured value is read as its nodes",
         JS,
-        "        if !self.graphs && holds_itself(self.program, ty) {\n",
-        "        if false && holds_itself(self.program, ty) {\n",
+        "        if !self.graphs\n            && let Some(own)",
+        "        if false\n            && let Some(own)",
     ),
     (
         "two types that hold each other are put on the wire",

@@ -18,6 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
 JS_PURE = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 JS = ROOT / "compiler/pw-core/src/backend/js.rs"
+PURE = ROOT / "compiler/pw-core/src/backend/js_pure.rs"
 COMPUTED = ROOT / "compiler/pw-core/src/backend/computed.rs"
 
 # Where the lowering asks what a declaration is: of a callee, and of a name held as a value.
@@ -140,6 +141,24 @@ MUTANTS = [
         "lower::function(cx, target.unit, decl, span, false)",
     ),
     (
+        "a result with nothing in it is not sent",
+        LOWER,
+        "            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),",
+        "            .all(|t| sendable_within(cx, t, on_the_way)),",
+    ),
+    (
+        "nothing is sent as a payload",
+        PURE,
+        "                [] | [Type::Unit] => format!(\"{{ $case: {wire} }}\"),",
+        "                [] => format!(\"{{ $case: {wire} }}\"),",
+    ),
+    (
+        "a captured nothing is built",
+        PURE,
+        "            if *t == Type::Unit {\n                return Err(format!(\"`{path}`, which",
+        "            if false {\n                return Err(format!(\"`{path}`, which",
+    ),
+    (
         "a captured value read in a function value is not named",
         LOWER,
         "                None if self.internal.borrow().captured_roots.contains(n) => {",
@@ -150,8 +169,21 @@ MUTANTS = [
         # and a value the page holds is read as it is, not copied.
         "a value the page holds is copied as it is read",
         JS_PURE,
-        "        if !self.outside && self.same_on_wire(ty) {\n            return Ok(expr.to_string());\n        }\n",
+        "        if !self.outside && self.same_on_wire(ty) && (self.own || !self.holds(ty, &Type::Float)) {\n"
+        "            return Ok(expr.to_string());\n        }\n",
         "",
+    ),
+    (
+        "a list a host writes is read as it is, whatever decimals it holds",
+        JS_PURE,
+        "self.same_on_wire(ty) && (self.own || !self.holds(ty, &Type::Float)) {\n",
+        "self.same_on_wire(ty) {\n",
+    ),
+    (
+        "a signal's decimals are read again as numbers",
+        JS_PURE,
+        "                (self.graphs, self.own) = (true, true);\n",
+        "                (self.graphs, self.own) = (true, false);\n",
     ),
     (
         # Re-anchored by ADR-0433: one past 2^53 is a BigInt.
@@ -204,6 +236,8 @@ TESTS = [
     # What answers on the server stays there (ADR-0058, amended 2026-12-31).
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core",
      "--test", "server_code_stays_on_the_server"],
+    # What a handler reads of a signal (ADR-0133).
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "signals", "a_signals_float"],
 ]
 
 

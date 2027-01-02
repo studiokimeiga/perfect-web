@@ -83,6 +83,20 @@ MUTANTS = [
         "    :\n",
     ),
     (
+        "a mutation control's runs are kept, one for each fault",
+        "helper",
+        HELPER,
+        ' && [ -z "${PW_MUTATION_CONTROL:-}" ] || return 0\n',
+        " || return 0\n",
+    ),
+    (
+        "a mutation script does not say that it is one",
+        "baseline",
+        BASELINE,
+        'os.environ["PW_MUTATION_CONTROL"] = "1"\n',
+        "",
+    ),
+    (
         "only the last run's output is kept",
         "helper",
         HELPER,

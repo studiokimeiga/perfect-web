@@ -25,7 +25,7 @@
 //! A name no binding in scope has is not a local: it is resolved as the
 //! program's own, as before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hir::{
     AttrValue, Body, Decl, DeclId, ExecutionContext, Expr, ExprId, Hir, Node, NodeId, Pattern,
@@ -575,6 +575,37 @@ impl Walk<'_> {
         }
         scope.truncate(depth);
     }
+}
+
+/// **Every binding made inside `root`**: a handler's own, as against those around it that it
+/// captures. By where each is bound and not by its name, since `let item = item.open` reads one
+/// `item` and makes another.
+pub fn made_in(body: &Body, root: ExprId) -> BTreeSet<Binder> {
+    fn pattern(body: &Body, p: PatternId, out: &mut BTreeSet<Binder>) {
+        out.insert(Binder::Pattern(p));
+        if let Pattern::Ctor { args: inner, .. } | Pattern::Or(inner) = body.pat(p) {
+            inner.iter().for_each(|i| pattern(body, *i, out));
+        }
+    }
+    let mut out = BTreeSet::new();
+    for e in body.walk_from(root) {
+        match body.expr(e) {
+            Expr::Let { pat: Some(p), .. } | Expr::For { pat: Some(p), .. } => {
+                pattern(body, *p, &mut out);
+            }
+            Expr::Lambda { params, .. } => {
+                params.iter().for_each(|p| pattern(body, *p, &mut out));
+            }
+            Expr::Match { arms, .. } => {
+                arms.iter().for_each(|a| pattern(body, a.pat, &mut out));
+            }
+            Expr::Keyword { .. } => {
+                out.insert(Binder::Use(e));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// **The name a path starts from**: `cart` in `cart.lines`, the name itself

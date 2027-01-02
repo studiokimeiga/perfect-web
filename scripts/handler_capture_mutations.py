@@ -33,20 +33,20 @@ MUTANTS = [
     (
         "a capture is not read as one",
         CHECK,
-        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
-        "                if !bound || own.contains(n) || !reported.insert(n) {\n",
+        "                if captured.contains(n) || own.contains(&binder) || !reported.insert(n) {\n",
+        "                if own.contains(&binder) || !reported.insert(n) {\n",
     ),
     (
         "what the handler binds is not its own",
         CHECK,
-        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
-        "                if !bound || captured.contains(n) || !reported.insert(n) {\n",
+        "                if captured.contains(n) || own.contains(&binder) || !reported.insert(n) {\n",
+        "                if captured.contains(n) || !reported.insert(n) {\n",
     ),
     (
         "a declaration's name is a binding",
         CHECK,
-        "                let bound = b.is_some() && !signal(b);\n",
-        "                let bound = true;\n",
+        "                let Some(binder) = b.filter(|_| !signal(b)) else {\n                    continue;\n                };\n",
+        "                let binder = b.unwrap_or(crate::lexical::Binder::Use(e));\n",
     ),
     (
         "a field given alone is not a read",
@@ -57,8 +57,8 @@ MUTANTS = [
     (
         "each read is reported",
         CHECK,
-        "                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {\n",
-        "                if !bound || captured.contains(n) || own.contains(n) {\n",
+        "                if captured.contains(n) || own.contains(&binder) || !reported.insert(n) {\n",
+        "                if captured.contains(n) || own.contains(&binder) {\n",
     ),
 ]
 

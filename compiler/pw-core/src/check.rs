@@ -3063,7 +3063,7 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
             let captured: BTreeSet<String> = crate::resume::capture_roots(body, &lexical, lambda)
                 .into_keys()
                 .collect();
-            let own = crate::resolve::local_bindings_from(body, lambda);
+            let own = crate::lexical::made_in(body, lambda);
             // A page's signal is the browser's, and the handler reaches it
             // through its context: it is not captured (ADR-0130).
             let signal = |b: Option<crate::lexical::Binder>| {
@@ -3080,8 +3080,10 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
                     continue;
                 };
                 let (n, at, b) = (n.as_str(), body.expr_span(e), lexical.binder(e));
-                let bound = b.is_some() && !signal(b);
-                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {
+                let Some(binder) = b.filter(|_| !signal(b)) else {
+                    continue;
+                };
+                if captured.contains(n) || own.contains(&binder) || !reported.insert(n) {
                     continue;
                 }
                 out.push(Diagnostic {

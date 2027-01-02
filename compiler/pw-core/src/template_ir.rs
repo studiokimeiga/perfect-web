@@ -2329,34 +2329,14 @@ fn inputs_of(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> Vec<(String, String)
     let Some(lexical) = crate::lexical::Lexical::build_in(ctx.hirs[ctx.unit], ctx.decl) else {
         return Vec::new();
     };
-    // Every pattern bound inside it, and each pattern within those.
-    let mut inner = BTreeSet::new();
-    let mut stack = Vec::new();
-    for x in body.walk_from(e) {
-        match body.expr(x) {
-            Expr::Lambda { params, .. } => stack.extend(params.iter().copied()),
-            Expr::Let { pat: Some(p), .. } | Expr::For { pat: Some(p), .. } => stack.push(*p),
-            Expr::Match { arms, .. } => stack.extend(arms.iter().map(|a| a.pat)),
-            _ => {}
-        }
-    }
-    while let Some(p) = stack.pop() {
-        if inner.insert(p) {
-            match body.pat(p) {
-                crate::hir::Pattern::Ctor { args, .. } => stack.extend(args.iter().copied()),
-                crate::hir::Pattern::Or(alts) => stack.extend(alts.iter().copied()),
-                _ => {}
-            }
-        }
-    }
+    let own = crate::lexical::made_in(body, e);
     let mut out: Vec<(String, String)> = Vec::new();
     for x in body.walk_from(e) {
         let Expr::Name(n) = body.expr(x) else {
             continue;
         };
         let outside = match lexical.binder(x) {
-            Some(Binder::Pattern(p)) => !inner.contains(&p),
-            Some(_) => true,
+            Some(b) => !own.contains(&b),
             // A signal, or a predicate the page asks of its reader, read by
             // the name its scope gives it (ADR-0307).
             None => {
@@ -2928,7 +2908,8 @@ fn lower_element(
             // sent the value the page was first rendered with.
             if let AttrValue::Expr(e) = &a.value {
                 for c in &captures {
-                    let at = crate::resume::capture_read(body, *e, c).unwrap_or(*e);
+                    let at =
+                        crate::resume::capture_read(body, ctx.types.lexical(), *e, c).unwrap_or(*e);
                     let read = ctx.read(c.clone());
                     ix.read(id, &read, ReadKind::Captures, ReadAt::Expr(at), ctx);
                 }

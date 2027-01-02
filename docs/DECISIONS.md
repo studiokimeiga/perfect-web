@@ -3881,3 +3881,11 @@ into the template when the program is built, where it shows a value, decides by 
 one to a view, and a handler that captures one is given it by the document.
 - A view that computes with such a prop, `{n + 1}`, is refused where it is given one
   (PW5020), and so is a text with a hole. Amends ADR-0073, ADR-0130 and ADR-0136.
+
+**2026-12-31 — a result with nothing in it is built.**
+
+[ADR-0485](DECISIONS/ADR-0485-a-result-with-nothing-in-it.md):
+`Ok(())`, the answer of a command that says only whether it was done, checked and did not
+compile. `()` in a result is no payload now, everywhere a result is: in a component and its
+JavaScript, in a page's `{:Ok(_)}`, in what a handler captures and sends, and in an `expect`.
+- `Option<Unit>` has no component form and still does not compile. Amends ADR-0042 and ADR-0465.

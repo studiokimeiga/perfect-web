@@ -206,6 +206,34 @@ fn what_a_handler_reads_through_a_member_is_given_to_the_page() {
     assert_eq!(given(&page(&shown)), one("it.open", &["open"]));
 }
 
+/// A name that the handler binds again is read from around it first, and what the host computes is
+/// of that one: `open` of a shop, and not the field `open` of a door that has its name.
+#[test]
+fn a_handler_that_binds_a_name_again_is_given_what_it_read_before() {
+    let door = "type Door = Door { open: Int }\n";
+    let each = |work: &str| format!("{{#each town.all as it (it.name)}}{}{{/each}}", press(work));
+    for (markup, path) in [
+        (
+            press("let town = town.shop.open\n n = town"),
+            "town.shop.open",
+        ),
+        (each("let it = it.open\n n = it"), "it.open"),
+        (
+            each("if n > 9 { let it = Door { open: 3 }\n n = it.open } else { n = it.open }"),
+            "it.open",
+        ),
+    ] {
+        assert_eq!(
+            given(&(page(&markup) + door)),
+            one(path, &["open"]),
+            "{markup}"
+        );
+    }
+    // Control: the door's alone is computed by nothing.
+    let own = press("let town = Door { open: 3 }\n n = town.open");
+    assert_eq!(given(&(page(&own) + door)), []);
+}
+
 /// What a match binds, where a block binds it.
 #[test]
 fn a_match_arms_handler_is_given_what_a_member_computes_of_its_binding() {
