@@ -173,7 +173,9 @@ struct PendingLease<'a> {
 impl Drop for PendingLease<'_> {
     fn drop(&mut self) {
         if self.held {
-            let mut state = self.shared.state.lock().expect("uploads");
+            // Also as a panic under that lock unwinds: a second one would end
+            // the host.
+            let mut state = (self.shared.state.lock()).unwrap_or_else(|p| p.into_inner());
             self.shared.release(&mut state, &self.key, self.bytes);
         }
     }
@@ -211,8 +213,7 @@ impl Drop for Sending<'_> {
     fn drop(&mut self) {
         if self.is_counted {
             let shared = self.shared;
-            // Also as a panic under that lock unwinds: a second one here would
-            // end the host, and not this upload alone.
+            // As in `PendingLease`, above.
             let state = shared.state.lock();
             self.ends(&mut state.unwrap_or_else(|p| p.into_inner()));
         }
@@ -2561,38 +2562,58 @@ pub(crate) mod tests {
         assert_eq!(state.spent[&user].len(), 1);
     }
 
-    /// Where an image cannot be put without a panic.
-    struct Breaks;
+    /// A store that panics the next time it is asked to do what this names.
+    #[derive(Default)]
+    struct Breaks(MemoryBlobs, Mutex<Option<&'static str>>);
 
-    impl BlobStore for Breaks {
-        fn put(&self, _: &[u8]) -> std::io::Result<BlobKey> {
-            panic!("the store broke")
-        }
-        fn get(&self, _: &BlobKey) -> std::io::Result<Option<Vec<u8>>> {
-            Ok(None)
-        }
-        fn delete(&self, _: &BlobKey) -> std::io::Result<()> {
-            Ok(())
-        }
-        fn count(&self) -> std::io::Result<usize> {
-            Ok(0)
+    impl Breaks {
+        fn at(&self, asked: &str) {
+            let breaks = (self.1.lock().unwrap()).take_if(|at| *at == asked);
+            assert!(breaks.is_none(), "the store broke");
         }
     }
 
-    /// **A store that panics ends its upload, and not the host** (ADR-0460): what
-    /// the upload was counted as is given back as the panic unwinds, though the
-    /// lock it was under is poisoned by then.
+    impl BlobStore for Arc<Breaks> {
+        fn put(&self, bytes: &[u8]) -> std::io::Result<BlobKey> {
+            self.at("put");
+            self.0.put(bytes)
+        }
+        fn get(&self, key: &BlobKey) -> std::io::Result<Option<Vec<u8>>> {
+            self.0.get(key)
+        }
+        fn delete(&self, key: &BlobKey) -> std::io::Result<()> {
+            self.at("delete");
+            self.0.delete(key)
+        }
+        fn count(&self) -> std::io::Result<usize> {
+            self.0.count()
+        }
+    }
+
+    /// **A store that panics does not end the host** (ADR-0460), where it keeps an
+    /// image or lets go of the one it replaces: what the upload held is given back
+    /// as the panic unwinds, though the lock it was under is poisoned by then.
     #[test]
-    fn a_store_that_panics_ends_its_upload_alone() {
-        let published = Box::new(MemoryBlobs::default());
-        let u = Uploads::with(vec![declared()], Box::new(Breaks), published, LEASE);
-        let sent =
-            std::panic::AssertUnwindSafe(|| post(&u, "s-1", &png(2, 2), "a.png", "image/png"));
-        let broke = std::panic::catch_unwind(sent).map(|answer| answer.status);
-        let why = broke.expect_err("the store's panic");
-        assert_eq!(why.downcast_ref(), Some(&"the store broke"));
-        let state = shared(&u).state.lock().unwrap_or_else(|p| p.into_inner());
-        assert!(state.sending.is_empty(), "what it held is given back");
+    fn a_store_that_panics_does_not_end_the_host() {
+        for at in ["put", "delete"] {
+            let store = Arc::new(Breaks::default());
+            let published = Box::new(MemoryBlobs::default());
+            let u = Uploads::with(
+                vec![declared()],
+                Box::new(Arc::clone(&store)),
+                published,
+                LEASE,
+            );
+            let sent = |side| post(&u, "s-1", &png(side, 2), "a.png", "image/png").status;
+            assert_eq!(sent(2), 303);
+            *store.1.lock().unwrap() = Some(at);
+            let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sent(3)));
+            let why = broke.expect_err("the store's panic");
+            assert_eq!(why.downcast_ref(), Some(&"the store broke"), "{at}");
+            let state = shared(&u).state.lock().unwrap_or_else(|p| p.into_inner());
+            assert!(state.sending.is_empty(), "{at}: no longer counted");
+            assert!(state.holds.len() < 2, "{at}: the new image is not held");
+        }
     }
 
     /// **An hour with no room left refuses an upload unread**, one being sent
