@@ -62,7 +62,7 @@ pub(crate) fn check_with(
 /// The exact privacy derivation for one prepared semantic program.
 /// All facts own their IDs and labels; no inference or HIR borrow escapes.
 pub(crate) struct PrivacyFacts {
-    summaries: BTreeMap<crate::resolve::DefId, Label>,
+    summaries: crate::labels::Summaries,
     reads: Reads,
     labels: BTreeMap<crate::resolve::DefId, Label>,
 }
@@ -79,7 +79,7 @@ impl PrivacyFacts {
     /// makes, or everything it observes where that is not followed, as a predicate's.
     pub(crate) fn makes(&self, def: crate::resolve::DefId, decl: &Decl) -> Label {
         match is_called(decl.kind) {
-            true => self.summaries.get(&def).cloned().unwrap_or_default(),
+            true => self.summaries.made.get(&def).cloned().unwrap_or_default(),
             false => self.reads.answers(def),
         }
     }
@@ -104,8 +104,8 @@ pub(crate) fn privacy_facts(
     sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
 ) -> PrivacyFacts {
-    let summaries = summaries(hirs, sigs);
-    let reads = Reads::of(hirs, sigs, inference).answering(&summaries);
+    let summaries = summaries(hirs, sigs, inference);
+    let reads = Reads::of(hirs, sigs, inference).answering(&summaries.made);
     let labels = reads.labels();
     PrivacyFacts {
         summaries,
@@ -7471,7 +7471,7 @@ pub fn check_unit(unit: &Unit) -> Vec<Diagnostic> {
         &Reads::default(),
         // No program-wide pass over one unit: each callee is read by its
         // signature, as before ADR-0129.
-        &BTreeMap::new(),
+        &crate::labels::Summaries::default(),
         // And no view is resolved across files, so none is composed.
         &BTreeMap::new(),
         &crate::signals::Provision::default(),
@@ -7497,7 +7497,7 @@ fn check_unit_with(
     // What each declaration reads through what it calls (ADR-0118).
     reads: &Reads,
     // What calling each declaration makes from its body (ADR-0129).
-    summaries: &BTreeMap<crate::resolve::DefId, Label>,
+    summaries: &crate::labels::Summaries,
     // Which parameters each view's handlers capture (ADR-0136).
     captured: &BTreeMap<crate::resolve::DefId, std::collections::BTreeSet<String>>,
     // What each view needs provided, and which hold signals (ADR-0144).
@@ -7624,9 +7624,7 @@ fn check_unit_with(
         privacy_flow(
             &unit.hir, sigs, labels, reads, summaries, inference, at, id, decl, &mut out,
         );
-        privacy_sinks(
-            &unit.hir, sigs, summaries, inference, at, id, decl, &mut out,
-        );
+        privacy_sinks(&unit.hir, sigs, summaries, id, decl, &mut out);
         effect_rows(
             &unit.hir, sigs, inference, ontology, ws, at, id, decl, &mut out,
         );
@@ -10116,10 +10114,17 @@ fn held_from<'a>(
 /// read; this follows them for the value a sink reads. A materialization's body
 /// was left out until ADR-0474, so a record holding a key that it made was public
 /// to a page that read it.
+///
+/// And what each body gives a function it was given, to the same fixed point,
+/// and which declarations may write to a public log: each whose row, or whose
+/// body, performs an effect at the level `Public`. A row that nobody wrote is
+/// what the body performs, and until 2026-12-28 a helper with none was no
+/// sink.
 pub(crate) fn summaries(
     hirs: &[&Hir],
     sigs: &Signatures,
-) -> BTreeMap<crate::resolve::DefId, Label> {
+    inference: &crate::effects::Inference<'_>,
+) -> crate::labels::Summaries {
     let imports: Vec<Vec<String>> = hirs
         .iter()
         .map(|h| crate::labels::imported_modules(h))
@@ -10132,14 +10137,21 @@ pub(crate) fn summaries(
             }
         }
     }
-    // What a `user query` or a `user fn` answers is its user's (ADR-0318), whatever its
-    // type: a text says of itself no owner (ADR-0483).
-    let mut out: BTreeMap<crate::resolve::DefId, Label> = BTreeMap::new();
+    let mut out = crate::labels::Summaries::default();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
+            let def = crate::resolve::DefId { unit, decl: id.0 };
+            // What a `user query` or a `user fn` answers is its user's (ADR-0318), whatever
+            // its type: a text says of itself no owner (ADR-0483).
             let reader = label_of(decl);
             if !reader.is_public() {
-                out.insert(crate::resolve::DefId { unit, decl: id.0 }, reader);
+                out.made.insert(def, reader);
+            }
+            if inference
+                .effects_of_def(def)
+                .is_some_and(|row| row.iter().any(|e| crate::labels::is_public_log(e)))
+            {
+                out.calls.entry(def).or_default().logs = true;
             }
         }
     }
@@ -10154,15 +10166,31 @@ pub(crate) fn summaries(
             let body = hir.body(b);
             let labels =
                 crate::labels::Labels::of_decl(sigs, hir, id, body, &imports[unit], Some(&out));
+            let def = crate::resolve::DefId { unit, decl: id.0 };
             // What its lines answer, and what a resource's `acquire` makes (ADR-0251).
-            let value = std::iter::once(body.root)
-                .chain(decl.acquired())
+            let answers = || std::iter::once(body.root).chain(decl.acquired());
+            let made = answers()
                 .map(|at| labels.value_of_body(body, at))
                 .fold(Label::public(), |a, b| a.join(&b));
-            if !value.is_public() {
-                let def = crate::resolve::DefId { unit, decl: id.0 };
-                let held = next.entry(def).or_default();
-                *held = held.join(&value);
+            if !made.is_public() {
+                let held = next.made.entry(def).or_default();
+                *held = held.join(&made);
+            }
+            let any = |found: &mut dyn Iterator<Item = crate::labels::Function>| {
+                found.fold(crate::labels::Function::default(), |a, b| a.join(&b))
+            };
+            // And what its clauses do is its own work, as its lines are.
+            let does = any(&mut body.work().map(|at| labels.does(body, at)));
+            let answered = any(&mut answers().map(|at| labels.answers(body, at)));
+            for (found, into) in [(does, &mut next.calls), (answered, &mut next.answers)] {
+                if found != crate::labels::Function::default() {
+                    let held = into.entry(def).or_default();
+                    *held = held.join(&found);
+                }
+            }
+            if next.calls.get(&def).is_some_and(|f| f.logs) {
+                let reach = reaches_a_log(sigs, hir, id, body, &imports[unit], &out);
+                next.reach.entry(def).or_default().extend(reach);
             }
         }
         if next == out {
@@ -10170,6 +10198,45 @@ pub(crate) fn summaries(
         }
         out = next;
     }
+}
+
+/// The parameters of `id` that reach a public log its body writes to: what a
+/// log is given, or what decides that it is. A function nested in it may read
+/// any of them and is read on its own, so where there is one, every parameter.
+fn reaches_a_log(
+    sigs: &Signatures,
+    hir: &Hir,
+    id: crate::hir::DeclId,
+    body: &Body,
+    imports: &[String],
+    summaries: &crate::labels::Summaries,
+) -> std::collections::BTreeSet<usize> {
+    let decl = hir.decl(id);
+    if !decl.children.is_empty() {
+        return (0..decl.params.len()).collect();
+    }
+    let labels = crate::labels::Labels::of_decl_tracking(
+        sigs,
+        hir,
+        id,
+        body,
+        imports,
+        Some(summaries),
+        Some(id),
+    );
+    let mut told = Label::public();
+    for sink in labels.sinks(body) {
+        for (_, label) in &sink.reaching {
+            told = told.join(label);
+        }
+        if let Some((_, label)) = &sink.handed {
+            told = told.join(label);
+        }
+        if let Some((label, _)) = labels.condition(sink.at) {
+            told = told.join(label);
+        }
+    }
+    told.arguments().collect()
 }
 
 /// **What a declaration's parameters give it** (ADR-0128): the labels they
@@ -10218,28 +10285,6 @@ fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<
     })
 }
 
-/// **The signature a call names, as the unit sees it** (ADR-0112).
-///
-/// Resolved through the unit's own declarations and imports first, then by
-/// a whole path. `secrets.payments()` and `payments()` after `import
-/// secrets.{ payments }` are one declaration. The privacy rules read a
-/// callee's label and its sink level by its fully qualified spelling alone
-/// until 2026-09-26, so the second spelling carried no label: a secret
-/// reached markup, and a public log, and `pw check` passed.
-fn callee_signature<'s>(
-    sigs: &'s Signatures,
-    inference: &crate::effects::Inference<'_>,
-    at: usize,
-    body: &Body,
-    callee: ExprId,
-) -> Option<&'s crate::signatures::Signature> {
-    let path = body.declared_path(callee)?;
-    inference
-        .called_from(at, &path)
-        .and_then(|def| sigs.by_def(def))
-        .or_else(|| sigs.by_path(&path))
-}
-
 /// The cache policy a declaration names. `pub(crate)` because `resume.rs` needs
 /// the same answer to know what scope a manifest lands in, and reading it a second
 /// way there is how the two would come to disagree about what a private page is.
@@ -10260,13 +10305,10 @@ pub(crate) fn declared_cache(decl: &Decl) -> Option<(String, crate::hir::Span)> 
 /// declaration's own label is public. R-006's `trace_capture` returns `()`, so
 /// its body label IS public; the defect is in what it passes along, not in what
 /// it returns.
-#[allow(clippy::too_many_arguments)]
 fn privacy_sinks(
     hir: &Hir,
     sigs: &Signatures,
-    summaries: &BTreeMap<crate::resolve::DefId, Label>,
-    inference: &crate::effects::Inference<'_>,
-    at: usize,
+    summaries: &crate::labels::Summaries,
     id: crate::hir::DeclId,
     decl: &Decl,
     out: &mut Vec<Diagnostic>,
@@ -10278,17 +10320,23 @@ fn privacy_sinks(
     // binding name to restriction any more.
     let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
 
-    for id in body.walk() {
-        let Expr::Call { callee, args } = body.expr(id) else {
+    let mut told = std::collections::BTreeSet::new();
+    for sink in labels.sinks(body) {
+        // One defect, one diagnostic: a call already refused is not asked
+        // again about what else it does.
+        if told.contains(&sink.at) {
             continue;
-        };
-        let Some(level) = sink_level(sigs, inference, at, body, *callee) else {
-            continue;
-        };
+        }
+        let id = sink.at;
         // Only `Public` is checked, because only `Public` is what the corpus
         // specifies. A rule for the other levels would be a rule nothing has
         // ever exercised.
-        if level.0 != "Public" {
+        let level = ("Public".to_string(), body.expr_span(sink.names));
+        if let Some((callee, hands)) = &sink.handed
+            && !hands.is_public()
+        {
+            told.insert(id);
+            out.push(handed_to_a_sink(body, *callee, sink.names, hands));
             continue;
         }
         // **A public log takes only a public value** (ADR-0129): a public
@@ -10296,16 +10344,15 @@ fn privacy_sinks(
         // or a user's value is as much a leak there as a secret. Until
         // 2026-10-02 only a secret was refused.
         let mut refused = false;
-        for arg in args {
+        for (value, label) in sink.reaching {
             // The argument's own label, whatever it is spelled as: a name, a
             // field of one, a branch that returns one, a string with one in a
             // hole. Not a search for names the body happened to bind.
-            let label = labels.label(body, arg.value);
             if label.is_public() {
                 continue;
             }
             refused = true;
-            let (name, span, origin) = blame(body, &labels, arg.value);
+            let (name, span, origin) = blame(body, &labels, value);
             let origin = origin.unwrap_or_else(|| span.clone());
             let explanation = match label.secret_capabilities().next() {
                 Some(cap) => format!(
@@ -10350,11 +10397,13 @@ fn privacy_sinks(
         // answer. One defect, one diagnostic: an argument already refused
         // is not asked again about its branch.
         if refused {
+            told.insert(id);
             continue;
         }
         let Some((condition, cause)) = labels.condition(id) else {
             continue;
         };
+        told.insert(id);
         out.push(Diagnostic {
             code: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.id,
             invariant: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.invariant,
@@ -10364,7 +10413,7 @@ fn privacy_sinks(
             message: format!(
                 "cannot log at privacy level `Public` where a `{condition}` value decides it"
             ),
-            primary_span: body.expr_span(*callee),
+            primary_span: body.expr_span(sink.names),
             related: vec![
                 Related::new(
                     body.expr_span(*cause),
@@ -10376,8 +10425,8 @@ fn privacy_sinks(
                 "A public log's contents may be read by anyone, and so may the \
                  fact that a line was logged. This one is reached only where a \
                  value labelled `{condition}` says so: a branch on it, a loop \
-                 over it, or a `?` on it that did not fail. Its reader learns \
-                 what that value was (ADR-0129)."
+                 over it, or a `return` or a `?` before it that was not taken. \
+                 Its reader learns what that value was (ADR-0129)."
             )),
             repairs: vec![Repair {
                 description: "log at a level that admits the condition, or decide \
@@ -10406,24 +10455,34 @@ fn blame(
     ("this value".to_string(), body.expr_span(value), None)
 }
 
-/// The privacy level a call's sink declares, with the span of the effect that
-/// declares it.
-fn sink_level(
-    sigs: &Signatures,
-    inference: &crate::effects::Inference<'_>,
-    at: usize,
-    body: &Body,
-    callee: ExprId,
-) -> Option<(String, crate::hir::Span)> {
-    // As the unit resolves it (ADR-0112): a bare `public` is the `log.public`
-    // it imports, or its own `public`, and never "the one declaration
-    // spelled `public`" somewhere else.
-    let sig = callee_signature(sigs, inference, at, body, callee)?;
-    sig.effects.iter().find_map(|e| {
-        let (_, rest) = e.split_once('<')?;
-        let level = rest.strip_suffix('>')?;
-        (!level.is_empty()).then(|| (level.to_string(), body.expr_span(callee)))
-    })
+/// **A function that writes to a public log, given to one whose own body calls
+/// it with something that is not public**, or only where such a value says so.
+fn handed_to_a_sink(body: &Body, callee: ExprId, function: ExprId, label: &Label) -> Diagnostic {
+    let to = path_of(body, callee);
+    Diagnostic {
+        code: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.id,
+        invariant: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.invariant,
+        reason: "value_exceeds_sink_privacy_level",
+        detector: Detector::PatternMatrix,
+        severity: Severity::Error,
+        message: format!("cannot log a `{label}` value at privacy level `Public`"),
+        primary_span: body.expr_span(function),
+        related: vec![Related::new(
+            body.expr_span(callee),
+            format!("`{to}` calls it with a `{label}` value, or where one says to"),
+        )],
+        explanation: Some(format!(
+            "`log<Public>` accepts only `Public` values: its contents may be read \
+             by anyone. This function writes to one, and `{to}` decides what it is \
+             called with and when, from a value labelled `{label}` (ADR-0129)."
+        )),
+        repairs: vec![Repair {
+            description: "give it a function that logs at a level that admits the \
+                          value, or one that does not log"
+                .to_string(),
+            replacement: None,
+        }],
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10432,7 +10491,7 @@ fn privacy_flow(
     sigs: &Signatures,
     declared_labels: &BTreeMap<crate::resolve::DefId, Label>,
     reads: &Reads,
-    summaries: &BTreeMap<crate::resolve::DefId, Label>,
+    summaries: &crate::labels::Summaries,
     inference: &crate::effects::Inference<'_>,
     at: usize,
     id: crate::hir::DeclId,
@@ -10464,6 +10523,7 @@ fn privacy_flow(
         .walk()
         .into_iter()
         .any(|e| matches!(body.expr(e), Expr::Template { .. }));
+    let mut rendered = std::collections::BTreeSet::new();
     let labels = has_markup
         .then(|| crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries)));
     for id in body.walk() {
@@ -10473,6 +10533,7 @@ fn privacy_flow(
         let Expr::Template { parts, .. } = body.expr(id) else {
             continue;
         };
+        let reported = out.len();
         for part in parts {
             let value_label = labels.label(body, *part);
             let Some(cap) = value_label.secret_capabilities().next() else {
@@ -10518,6 +10579,44 @@ fn privacy_flow(
                 }],
             });
         }
+        // **Whether this markup is sent tells what decided it** (ADR-0129): a
+        // component that returns before its `view` where a secret says so
+        // sends the secret's answer, whatever the markup holds. One defect,
+        // one diagnostic: markup inside a branch already refused is not asked
+        // again about the branch.
+        if out.len() > reported || rendered.contains(&id) {
+            rendered.extend(body.walk_from(id));
+            continue;
+        }
+        let Some((decided, cause)) = labels.condition(id) else {
+            continue;
+        };
+        let Some(cap) = decided.secret_capabilities().next() else {
+            continue;
+        };
+        rendered.extend(body.walk_from(id));
+        out.push(Diagnostic {
+            code: "PW5003",
+            invariant: "a secret cannot be rendered to the browser",
+            reason: "secret_crosses_to_browser",
+            detector: Detector::DeclarationRule,
+            severity: Severity::Error,
+            message: format!("a Secret<{cap}> decides whether this markup is rendered"),
+            primary_span: body.expr_span(*cause),
+            related: vec![Related::new(
+                body.expr_span(id),
+                format!("this is rendered only where the Secret<{cap}> says so"),
+            )],
+            explanation: Some(format!(
+                "Markup is sent to the browser, and so is its absence: a branch                  on a Secret<{cap}>, or a `return` or a `?` before the `view`                  that it decides, tells the reader what the secret was."
+            )),
+            repairs: vec![Repair {
+                description: "decide on the origin from a public value, or render \
+                              the same markup either way"
+                    .to_string(),
+                replacement: None,
+            }],
+        });
     }
 
     // 2. A shared cache keyed without every partition the value needs

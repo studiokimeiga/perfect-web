@@ -770,6 +770,11 @@ pub struct Body {
     /// value is checked against the signal's type, as any assignment's is;
     /// the rules about signals ask here.
     pub provides: std::collections::BTreeSet<ExprId>,
+    /// **The names a statement's arguments are written with**, by the
+    /// statement: `query Greet(last: a)`, `navigate Q(id = x)`. One for each
+    /// argument in its list, and an entry only where one is named. An
+    /// [`Expr::Keyword`] holds the values alone.
+    pub names: std::collections::BTreeMap<ExprId, Vec<Option<String>>>,
     /// **The blocks of its clauses that are its work** (ADR-0473): a painter's
     /// `draw`, a resource's `acquire` and `release`, which no statement reaches.
     /// [`Body::walk`] goes through them after the statements, so a rule about a
@@ -803,6 +808,7 @@ impl Body {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            names: Default::default(),
             blocks: Vec::new(),
             locals: Default::default(),
         }
@@ -1673,6 +1679,7 @@ mod tests {
             param_types: Default::default(),
             bound: Default::default(),
             provides: Default::default(),
+            names: Default::default(),
             blocks: Vec::new(),
             locals: Default::default(),
         }

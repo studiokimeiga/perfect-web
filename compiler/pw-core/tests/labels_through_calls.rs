@@ -163,6 +163,9 @@ fn a_method_calls_receiver_is_its_first_argument() {
     );
     refused(&untyped, "PW5006");
     none(&untyped.replace(SECRETS, WORDS));
+    // And where the element's type says nothing of it.
+    let words = untyped.replace(SECRETS, "[\"{secrets.payments()}\"]");
+    refused(&words, "PW5006");
 }
 
 #[test]

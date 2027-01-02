@@ -25,8 +25,8 @@ MUTANTS = [
     (
         "a `return`'s value is left out",
         LABELS,
-        "        body.returns(made).into_iter().chain(tried).fold(\n",
-        "        body.returns(made).into_iter().take(0).chain(tried).fold(\n",
+        "    let mut out = body.returns(root);\n",
+        "    let mut out = body.returns(root);\n    out.clear();\n",
     ),
     (
         "only a `return` at the body's top counts",

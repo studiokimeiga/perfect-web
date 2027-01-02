@@ -78,8 +78,8 @@ MUTANTS = [
     (
         "a secret that is released is no secret",
         LABELS,
-        "                let l = me.value_of_body(body, acquired);\n                if !l.is_public() {\n",
-        "                let l = me.value_of_body(body, acquired);\n                if false && !l.is_public() {\n",
+        "                me.carry(binder, l, at);\n",
+        "                let _ = (l, at);\n",
     ),
     (
         "a statement's release clause owes nothing",
@@ -256,8 +256,8 @@ MUTANTS = [
     (
         "what a `release` is given is only what its `acquire` ends in",
         LABELS,
-        "                let l = me.value_of_body(body, acquired);\n                if !l.is_public() {\n",
-        "                let l = me.label(body, acquired);\n                if !l.is_public() {\n",
+        "                let l = me.value_of_body(body, acquired).join(&me.typed(binder));\n",
+        "                let l = me.label(body, acquired).join(&me.typed(binder));\n",
     ),
     (
         "a `return` in no clause of a held resource is what holds it makes",
@@ -286,26 +286,26 @@ MUTANTS = [
     (
         "whose a resource is is whose its last clause's value is",
         CHECK,
-        "                .chain(decl.acquired())\n",
-        "                .chain(body.blocks.last().copied())\n",
+        "            let answers = || std::iter::once(body.root).chain(decl.acquired());\n",
+        "            let answers = || std::iter::once(body.root).chain(body.blocks.last().copied());\n",
     ),
     (
         "whose a resource is is no one's",
         CHECK,
-        "                .chain(decl.acquired())\n",
-        "",
+        "            let answers = || std::iter::once(body.root).chain(decl.acquired());\n",
+        "            let answers = || std::iter::once(body.root);\n",
     ),
     (
         "what a resource's own lines answer is no one's",
         CHECK,
-        "            let value = std::iter::once(body.root)\n",
-        "            let value = std::iter::once(decl.acquired().unwrap_or(body.root))\n",
+        "            let answers = || std::iter::once(body.root).chain(decl.acquired());\n",
+        "            let answers = || std::iter::once(decl.acquired().unwrap_or(body.root));\n",
     ),
     (
         "a failure's or a return's label in any clause is the resource's",
         LABELS,
-        "            .walk_from(made)\n",
-        "            .walk()\n",
+        "    out.extend(tries(body, root));\n",
+        "    out.extend(body.work().flat_map(|at| tries(body, at)));\n",
     ),
     (
         "a component's `release` above its `acquire` is given nothing",

@@ -315,14 +315,14 @@ MUTANTS = [
     (
         "what a function of the page reads for a handler is not the handler's",
         LEXICAL,
-        "            None => called.push(n.clone()),\n            Some(b) if !own",
-        "            None => {}\n            Some(b) if !own",
+        "            Some((n, None)) => called.push(n),\n",
+        "",
     ),
     (
         "what a function reads through another is not the handler's",
         LEXICAL,
-        "                    None => called.push(n.clone()),\n                    Some(b) => {",
-        "                    None => {}\n                    Some(b) => {",
+        "                    None => called.push(n),\n",
+        "                    None => {}\n",
     ),
     (
         "a function keeps out what its caller is not given",

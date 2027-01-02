@@ -59,8 +59,8 @@ MUTANTS = [
     (
         "a binding around a nested declaration is unlabelled",
         LABELS,
-        "                outer.insert(Binder::Outer(i as u32), found.clone());",
-        "                let _ = (i, found);",
+        "                around.bindings.insert(here, found.clone());\n",
+        "                let _ = found;\n",
     ),
     (
         "a nested declaration has no module",
