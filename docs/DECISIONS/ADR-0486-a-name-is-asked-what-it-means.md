@@ -64,10 +64,13 @@ Each of these was run with the compiler before this change:
    names, its own module means. One that is written in the page, or in a function there, means what
    the page's own code means where it stands. A signal that it means is carried by the button, whether
    or not the handler reads it itself, and whichever function calls this one: a function that stands
-   before a signal may call one that stands after it, which reads it. An answer or a parameter is
-   where the handler reads it too, and is refused as "not bound here" where it does not. What a function around it binds is not handed to
-   it yet: that is refused. A handler's own code means what stands before its markup, so it can mean its
-   module's `m` and call a function that means the page's: each is read as its own, or is refused.
+   before a signal may call one that stands after it, which reads it. But one that calls itself, one
+   that returns before its last line and a function value (`n => g(n)`) are given nothing of the page
+   yet, nor is what they call: each such read is refused as "not bound here". So is a read of an
+   answer or a parameter that the handler does not read itself. What a function around it binds is
+   not handed to it yet: that is refused. A handler's own code means what stands before its markup,
+   so it can mean its module's `m` and call a function that means the page's: each is read as its
+   own, or is refused.
 6. **A later binding does not keep an earlier one's `mut`**: `let mut x`, then `use x = 5`, then
    `x = 4` is PW0611.
 
