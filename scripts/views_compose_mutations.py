@@ -77,8 +77,8 @@ MUTANTS = [
     (
         "what a view captures is not checked where it is given",
         RESUME,
-        "        for (e, tag, given) in props {\n",
-        "        for (e, tag, given) in props.into_iter().take(0) {\n",
+        "        for (e, tag, given, taken) in props {\n",
+        "        for (e, tag, given, taken) in props.into_iter().take(0) {\n",
     ),
     (
         "a parent with no local handler skips a prop captured by a view",
@@ -89,10 +89,8 @@ MUTANTS = [
     (
         "a view's handler's capture is not traced to its parameter",
         RESUME,
-        "        for (_, _, e) in captures_of(body, &lexical, lambda) {\n"
-        "            found.extend(param(e));\n",
-        "        for (_, _, e) in captures_of(body, &lexical, lambda) {\n"
-        "            let _ = param(e);\n",
+        "                let Some(param) = param(e) else { continue };\n",
+        "                let Some(param) = param(e).filter(|_| false) else { continue };\n",
     ),
     (
         "a capture of the view's own loop is not traced to its list",

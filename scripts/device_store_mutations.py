@@ -90,8 +90,8 @@ MUTANTS = [
         "a query's key is not asked",
         "core",
         CHECKER,
-        '                Expr::Keyword { keyword, args, .. } if keyword == "query" => {\n                    for &a in args {\n                        if self.device(a) {\n',
-        '                Expr::Keyword { keyword, args, .. } if keyword == "query" => {\n                    for &a in args {\n                        if false && self.device(a) {\n',
+        '                Expr::Keyword { keyword, args, .. } if crate::hir::reads_a_declaration(keyword) => {\n                    for &a in args {\n                        if self.device(a) {\n',
+        '                Expr::Keyword { keyword, args, .. } if crate::hir::reads_a_declaration(keyword) => {\n                    for &a in args {\n                        if false && self.device(a) {\n',
     ),
     (
         "an address is not asked",
@@ -266,8 +266,8 @@ MUTANTS = [
         "a capture of it may not land in its document",
         "host",
         RESUME,
-        "                        label: written_by_its_device(labels.label(body, expr)),\n",
-        "                        label: labels.label(body, expr),\n",
+        "                        label: written_by_its_device(held),\n",
+        "                        label: held,\n",
     ),
     (
         "a value from several of the browser's is refused",

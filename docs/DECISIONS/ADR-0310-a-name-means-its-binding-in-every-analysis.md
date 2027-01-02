@@ -138,7 +138,8 @@ one binding; the analyses after it did not all ask which.
   - a layout's loop, and a view's in it, the same on a page that binds
     `line` and on one that does not;
 - the store's pages in three engines, the store binding `line` again;
-- `scripts/name_binding_mutations.py`: 14 mutants.
+- `scripts/name_binding_mutations.py`: 14 mutants, and 13 since 2027-01-01, when
+  two of the readers they undo became one.
 
 ## Not claimed
 

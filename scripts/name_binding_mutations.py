@@ -33,17 +33,6 @@ EFFECTS = ROOT / "compiler/pw-core/src/effects.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
 TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
 
-CALLED_GUARD = (
-    "        // A call through a local is the local's, never a declaration\n"
-    "        // of its spelling's (ADR-0063).\n"
-    "        Expr::Call { callee, .. }\n"
-    "            if matches!(body.expr(*callee), Expr::Name(_))\n"
-    "                && inference.local(at, body, *callee) =>\n"
-    "        {\n"
-    "            return None;\n"
-    "        }\n"
-)
-
 # (what, file, anchor, replacement)
 MUTANTS = [
     (
@@ -76,8 +65,8 @@ MUTANTS = [
     (
         "what a declaration reads, and the cause named, is a local's namesake",
         CHECK,
-        "    let called = match body.expr(id) {\n" + CALLED_GUARD,
-        "    let called = match body.expr(id) {\n",
+        "            Expr::Name(_) if inference.local(at, body, id) => continue,\n",
+        "",
     ),
     (
         "a page's names are not around its markup",

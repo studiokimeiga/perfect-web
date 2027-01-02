@@ -438,7 +438,7 @@ fn check_as_written(
     let resources = reads.of_resources(hirs);
     // And what a view's handlers capture of what it is given (ADR-0136): a
     // page that uses the view writes it into its own document.
-    let captured = crate::resume::captured_params(hirs, sigs);
+    let captured = crate::resume::captured_params(hirs, sigs, &summaries);
     // And what each view needs provided, and which hold signals (ADR-0144).
     let provision = crate::signals::Provision::of(hirs, sigs);
     // And each command a page's handler calls (ADR-0154): what a browser
@@ -3449,7 +3449,7 @@ fn reads_name_their_kind(
                     &[DeclKind::Query, DeclKind::Resource],
                     "a query or a resource",
                 ),
-                "subscription" => (&[DeclKind::Subscription], "a subscription"),
+                "subscription" | "subscribe" => (&[DeclKind::Subscription], "a subscription"),
                 _ => continue,
             };
             let Some(name) = modifiers.first() else {
@@ -7531,7 +7531,7 @@ fn check_unit_with(
     // What calling each declaration makes from its body (ADR-0129).
     summaries: &crate::labels::Summaries,
     // Which parameters each view's handlers capture (ADR-0136).
-    captured: &BTreeMap<crate::resolve::DefId, std::collections::BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     // What each view needs provided, and which hold signals (ADR-0144).
     provision: &crate::signals::Provision,
     sigs: &Signatures,
@@ -8880,7 +8880,11 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
                 modifiers,
                 block,
                 ..
-            } if matches!(keyword.as_str(), "observe" | "subscribe" | "resource") => {
+            } if matches!(
+                keyword.as_str(),
+                "observe" | "subscribe" | "subscription" | "resource"
+            ) =>
+            {
                 let Some(block) = block else { continue };
                 let Some((scope_name, at)) = block_scope(body, *block) else {
                     continue;
@@ -9060,14 +9064,25 @@ pub(crate) fn label_of(decl: &Decl) -> Label {
 fn the_host_reads_the_session(
     decl: &Decl,
     sig: &crate::signatures::Signature,
-    given: Option<&Given>,
+    sigs: &Signatures,
 ) -> bool {
-    let mut row = decl.declared_effects.iter().flatten();
-    let by_the_host = decl.body.is_none() && row.any(|e| e.path == "session.read");
+    let unsaid = label_of(decl).is_public() && without_secrets(&sig.label).is_public();
+    // By what each is: an order with its buyer in it says whose the buyer is.
+    let given = sig.params.iter().flatten();
+    let mut given = given.filter_map(crate::resolved::TypeResolution::resolved);
+    let given = given.any(|ty| !without_secrets(&sigs.label(ty)).is_public());
+    the_host_asks_who(decl, sig) && unsaid && !given
+}
+
+/// Is `decl` a host's, does its row say that it reads the session, and does it answer
+/// anything? `!{ session }` says so as `!{ session.read }` does; until 2027-01-02 it was
+/// not read as that.
+fn the_host_asks_who(decl: &Decl, sig: &crate::signatures::Signature) -> bool {
+    let row = decl.declared_effects.iter().flatten();
+    let row: Vec<String> = row.map(|e| e.path.clone()).collect();
     let answers = (sig.returns.as_ref()).and_then(crate::resolved::TypeResolution::resolved);
     let answers = answers.filter(|t| t.as_primitive() != Some(crate::resolved::Primitive::Unit));
-    let unsaid = label_of(decl).is_public() && without_secrets(&sig.label).is_public();
-    by_the_host && answers.is_some() && unsaid && given.is_none()
+    decl.body.is_none() && answers.is_some() && crate::effects::row_covers(&row, "session.read")
 }
 
 /// The world a declaration pins: its `placement` clause, before the brace or on
@@ -9656,15 +9671,7 @@ fn labelled_reads(
     }
 
     let mut out = Vec::new();
-    for (id, called, def) in called_in(body, inference, at) {
-        // RESOLVED. `Cart` in one module and `Cart` in another are two
-        // declarations with two labels, and taking the join of both made a
-        // page's privacy depend on what an unrelated module happened to call
-        // its own query.
-        //
-        // A name that resolves to nothing contributes nothing — which is the
-        // honest answer, and narrower than the join it replaces. A page reading
-        // a query it never imported is a resolution error, reported as one.
+    for (id, called, def) in named_reads(hir, decl_id_of(hir, decl), inference, at) {
         let Some(found) = labels.get(&def).filter(|l| !l.is_public()) else {
             continue;
         };
@@ -9726,6 +9733,12 @@ pub(crate) struct Reads {
     /// type's, and those its body's value carries (ADR-0129's summary). A
     /// secret it only uses, as a key to fetch something public, is not one.
     answered: BTreeMap<crate::resolve::DefId, Label>,
+    /// **What each declaration answers that nobody gave it**: what its result
+    /// holds and it was not given, and so for what it reads. `for_store(store,
+    /// org)` answers of the `org` it is given, and `current_organization()` of the
+    /// reader's. A host's that reads who is asking may answer of either, if only
+    /// with a number.
+    ungiven: BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
     /// Each command. A call of one is a request, and what it reads is its own
     /// (ADR-0113, ADR-0118).
     commands: BTreeSet<crate::resolve::DefId>,
@@ -9747,13 +9760,38 @@ impl Reads {
                 let def = crate::resolve::DefId { unit, decl: id.0 };
                 me.declared.insert(def, label_of(decl));
                 if let Some(sig) = sigs.by_def(def) {
-                    let given = given_label(sigs, sig);
-                    if the_host_reads_the_session(decl, sig, given.as_ref()) {
+                    if the_host_reads_the_session(decl, sig, sigs) {
                         unsaid.insert(def);
                     }
-                    me.results.insert(def, sig.label.clone());
+                    // All of it is what is kept, sent or read, so what is in
+                    // it too: until 2026-12-30 a query answering a record
+                    // that states a user's value in a field was public here.
+                    let whole = sig.result().map(|t| sigs.inside(t));
+                    let whole = whole.unwrap_or_default().join(&sig.label);
+                    let given = given_label(sigs, sig);
+                    let of_it = given
+                        .as_ref()
+                        .map(|g| partitions(&g.label))
+                        .unwrap_or_default();
+                    let mut ungiven = partitions(&whole);
+                    if the_host_asks_who(decl, sig) {
+                        ungiven.extend(of_it);
+                    } else {
+                        ungiven.retain(|p| !of_it.contains(p));
+                    }
+                    me.ungiven.insert(def, ungiven);
+                    me.results.insert(def, whole);
+                    // What a caller gives it is in what the caller reads or
+                    // is given itself, so what a parameter's type says by its
+                    // name is all that is added to that.
+                    let stated = sig.params.iter().flatten();
+                    let stated = stated.filter_map(crate::resolved::TypeResolution::resolved);
+                    let stated = stated.fold(Label::public(), |l, ty| l.join(&sigs.stated(ty)));
+                    let stated = without_secrets(&stated);
+                    if !stated.is_public() {
+                        me.returned.insert(def, stated);
+                    }
                     if let Some(given) = given {
-                        me.returned.insert(def, given.label.clone());
                         me.given.insert(def, given);
                     }
                 }
@@ -9764,10 +9802,7 @@ impl Reads {
                     me.commands.insert(def);
                     continue;
                 }
-                let mut read = match decl.body {
-                    Some(b) => reads_of(hir.body(b), sigs, inference, unit),
-                    None => Vec::new(),
-                };
+                let mut read = reads_of(hir, id, sigs, inference, unit);
                 // **A page shows what its layout shows** (ADR-0303): the
                 // layout's markup is in the page's document. The cache and
                 // placement rules joined it each for themselves, and the
@@ -9814,6 +9849,10 @@ impl Reads {
                     declared = declared.join(&me.declared(*r));
                     returned = returned.join(&me.through(*r));
                 }
+                let ungiven = me.elsewhere(*def);
+                let held = me.ungiven.entry(*def).or_default();
+                changed |= !ungiven.is_subset(held);
+                held.extend(ungiven);
                 if declared != me.declared(*def) {
                     me.declared.insert(*def, declared);
                     changed = true;
@@ -9899,7 +9938,24 @@ impl Reads {
     /// What a cache rule reads, so neither its keyword nor its spelling can
     /// lower the label of the value it holds.
     pub(crate) fn observed(&self, def: crate::resolve::DefId) -> Label {
-        self.declared(def).join(&self.through(def))
+        let given = self.given.get(&def).map(|g| g.label.clone());
+        let given = given.unwrap_or_default();
+        self.declared(def).join(&self.through(def)).join(&given)
+    }
+
+    /// All that is in what the declarations answer and are given that `def` reads,
+    /// whoever gave it.
+    fn beside(&self, def: crate::resolve::DefId) -> Label {
+        let read = self.reading.get(&def).into_iter().flatten();
+        read.fold(Label::public(), |l, r| l.join(&self.through(*r)))
+    }
+
+    /// What `def` reads that it did not give: [`Reads::ungiven`], of each
+    /// declaration it reads.
+    fn elsewhere(&self, def: crate::resolve::DefId) -> BTreeSet<String> {
+        let read = self.reading.get(&def).into_iter().flatten();
+        let read = read.filter_map(|r| self.ungiven.get(r));
+        read.flatten().cloned().collect()
     }
 
     /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
@@ -9977,6 +10033,11 @@ fn only_secrets(l: &Label) -> Label {
         .fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
 }
 
+/// What a cache key may tell a label's values apart by.
+fn partitions(l: &Label) -> BTreeSet<String> {
+    l.required_cache_partitions().into_iter().collect()
+}
+
 /// A label without its secrets (ADR-0085, ADR-0282).
 fn without_secrets(l: &Label) -> Label {
     l.restrictions()
@@ -9998,71 +10059,88 @@ fn depends_on(
         .collect()
 }
 
-/// The declarations a body reads: what it calls, the queries it names, and
-/// **the views its markup uses** (ADR-0474), each as the template composes
-/// it. A view's markup is in its page's document, so what the view reads is
-/// too. Until 2026-12-28 a tag was no read, and a page showing a user's query
+/// Each declaration that a body reads, where it does and as written: what it
+/// calls, the queries it names, each function it reads from a value of its
+/// type, `cart.total`, and each it names as a value, which whatever it is given
+/// to may call. One account, for what a declaration is labelled, what it reads
+/// and the cause a message names (ADR-0474). Until 2027-01-01 the last two were
+/// no read, and `List.map(ids, load)` filled a shared cache with what `load` reads.
+fn named_reads(
+    hir: &Hir,
+    decl: hir::DeclId,
+    inference: &crate::effects::Inference<'_>,
+    at: usize,
+) -> Vec<(ExprId, String, crate::resolve::DefId)> {
+    use crate::infer::MemberRead;
+    use crate::resolve::Resolution;
+    let Some(body) = hir.decl(decl).body.map(|b| hir.body(b)) else {
+        return Vec::new();
+    };
+    let sigs = inference.sigs();
+    let called = body.callees();
+    let types = std::cell::OnceCell::new();
+    let types = || types.get_or_init(|| crate::infer::Types::of_decl(sigs, hir, decl, body));
+    let mut out = Vec::new();
+    for id in body.walk() {
+        let path = || path_of(body, id);
+        let read = match body.expr(id) {
+            // A name of a local is the local's, never a declaration of its
+            // spelling's (ADR-0063).
+            Expr::Name(_) if inference.local(at, body, id) => continue,
+            Expr::Name(_) => path(),
+            Expr::Field { name, .. } => match types().member_read(body, id) {
+                Some(MemberRead::Member(Some(sig))) => {
+                    if !sig.is_field() {
+                        out.push((id, name.clone(), sig.definition));
+                    }
+                    continue;
+                }
+                _ if called.contains(&id) => path(),
+                Some(MemberRead::Path) => {
+                    let found = sigs.workspace().resolve_path(at, &path());
+                    if let Resolution::Local(def) | Resolution::Imported { def, .. } = found {
+                        out.push((id, name.clone(), def));
+                    }
+                    continue;
+                }
+                _ => continue,
+            },
+            Expr::Keyword {
+                keyword, modifiers, ..
+            } if crate::hir::reads_a_declaration(keyword) => {
+                modifiers.first().cloned().unwrap_or_default()
+            }
+            _ => continue,
+        };
+        if read.is_empty() {
+            continue;
+        }
+        if let Some(def) = inference.called_from(at, &read) {
+            out.push((id, read, def));
+        }
+    }
+    out
+}
+
+/// The declarations a body reads: each it names, and **the views its markup
+/// uses** (ADR-0474), each as the template composes it. A view's markup is in its
+/// page's document, so what the view reads is too. Until 2026-12-28 a tag was no read, and a page showing a user's query
 /// inside `<Panel />` passed `cache shared`, which it did not with the same
 /// markup written in it.
 fn reads_of(
-    body: &Body,
+    hir: &Hir,
+    decl: hir::DeclId,
     sigs: &Signatures,
     inference: &crate::effects::Inference<'_>,
     at: usize,
 ) -> Vec<crate::resolve::DefId> {
-    let called = (called_in(body, inference, at).into_iter()).map(|(_, _, def)| def);
+    let Some(body) = hir.decl(decl).body.map(|b| hir.body(b)) else {
+        return Vec::new();
+    };
+    let named = named_reads(hir, decl, inference, at).into_iter();
+    let called = named.map(|(_, _, def)| def);
     let shown = crate::signals::composed(sigs, at, body).into_iter();
     called.chain(shown.map(|(_, view, _, _)| view)).collect()
-}
-
-/// Each declaration a body calls, or names as a query: the expression that does, the name
-/// as written, and which declaration it is. So does a member function read as a member
-/// (ADR-0048): `v.owned` runs the `owned` that the type of `v` has, and a field of that name
-/// is no function's.
-fn called_in(
-    body: &Body,
-    inference: &crate::effects::Inference<'_>,
-    at: usize,
-) -> Vec<(ExprId, String, crate::resolve::DefId)> {
-    let members = inference.members_run(at, body);
-    let called = |id: ExprId| match members.get(&id) {
-        Some((name, run)) => run.map(|def| (id, name.clone(), def)),
-        None => called_at(body, inference, at, id).map(|(name, def)| (id, name, def)),
-    };
-    body.walk().into_iter().filter_map(called).collect()
-}
-
-/// What the expression `id` calls by its name, as written, and which declaration that is.
-/// `query Cart(session)` parses as a keyword statement and `Cart(session)` as a call, and
-/// both name one.
-fn called_at(
-    body: &Body,
-    inference: &crate::effects::Inference<'_>,
-    at: usize,
-    id: ExprId,
-) -> Option<(String, crate::resolve::DefId)> {
-    let called = match body.expr(id) {
-        // A call through a local is the local's, never a declaration
-        // of its spelling's (ADR-0063).
-        Expr::Call { callee, .. }
-            if matches!(body.expr(*callee), Expr::Name(_))
-                && inference.local(at, body, *callee) =>
-        {
-            return None;
-        }
-        Expr::Call { callee, .. } => path_of(body, *callee),
-        Expr::Keyword {
-            keyword, modifiers, ..
-        } if keyword == "query" || keyword == "subscribe" => {
-            modifiers.first().cloned().unwrap_or_default()
-        }
-        _ => return None,
-    };
-    if called.is_empty() {
-        return None;
-    }
-    let def = inference.called_from(at, &called)?;
-    Some((called, def))
 }
 
 /// **One thing that a declaration reads, shows or is given**, as a cause chain
@@ -10124,8 +10202,8 @@ fn held_from<'a>(
         return out;
     };
     // A command that a button sends is a request, and brings nothing (ADR-0113).
-    let read = called_in(body, inference, at).into_iter();
-    for (_, called, read) in read.filter(|(_, _, r)| !reads.commands.contains(r)) {
+    let named = named_reads(hir, decl_id_of(hir, decl), inference, at).into_iter();
+    for (_, called, read) in named.filter(|(_, _, r)| !reads.commands.contains(r)) {
         let name = called.rsplit('.').next().unwrap_or(&called);
         out.push(source(format!("`{name}`"), brings(read)));
     }
@@ -10612,24 +10690,24 @@ struct Given {
     first_label: Label,
 }
 
-/// The labels a declaration's parameters state, a secret left out, with the
-/// first parameter stating one (ADR-0128). A secret a parameter states is a
-/// key the declaration uses, not a value it holds (ADR-0118 §5).
+/// What a declaration's parameter at `i` gives it: what it is, which a function
+/// answering a session's value is too, and what is in it, a secret left out.
+fn held_by(sigs: &Signatures, sig: &crate::signatures::Signature, i: usize) -> Label {
+    let ty = sig.params.get(i).and_then(Option::as_ref);
+    let ty = ty.and_then(crate::resolved::TypeResolution::resolved);
+    let held = ty.map(|ty| sigs.label(ty).join(&sigs.inside(ty)));
+    without_secrets(&held.unwrap_or_default())
+}
+
+/// The labels a declaration's parameters state, by what each is and what is in
+/// it, a secret left out, with the first parameter stating one (ADR-0128). A
+/// secret a parameter states is a key the declaration uses, not a value it
+/// holds (ADR-0118 §5).
 fn given_label(sigs: &Signatures, sig: &crate::signatures::Signature) -> Option<Given> {
     let mut label = Label::public();
     let mut first = None;
-    for (i, param) in sig.params.iter().enumerate() {
-        let Some(ty) = param
-            .as_ref()
-            .and_then(crate::resolved::TypeResolution::resolved)
-        else {
-            continue;
-        };
-        let held = sigs
-            .label(ty)
-            .restrictions()
-            .filter(|r| !matches!(r, Restriction::Secret(_)))
-            .fold(Label::public(), |l, r| l.join(&Label::of(r.clone())));
+    for i in 0..sig.params.len() {
+        let held = held_by(sigs, sig, i);
         if held.is_public() {
             continue;
         }
@@ -10764,6 +10842,14 @@ fn privacy_sinks(
                 }],
             });
         }
+        // **A log given a record is given all that is in it**: `c.name` is no
+        // secret of a record with a secret beside it, and `log.public(c)`
+        // writes both. Until 2026-12-30 only what a value is was asked.
+        if !refused && let Some(whole) = sink.whole.first() {
+            told.insert(id);
+            out.push(given_whole(sigs, body, &labels, whole, level.1));
+            continue;
+        }
         // **Reaching a public log tells what decided it was reached**
         // (ADR-0129): `if secret { log.public("yes") }` logs the secret's
         // answer. One defect, one diagnostic: an argument already refused
@@ -10842,6 +10928,62 @@ fn blame(
         }
     }
     ("this value".to_string(), body.expr_span(value), None)
+}
+
+/// **A record, or anything else that holds a value which is not public, given
+/// to a public log whole.**
+fn given_whole(
+    sigs: &Signatures,
+    body: &Body,
+    labels: &crate::labels::Labels<'_>,
+    whole: &crate::labels::Whole,
+    sink: crate::hir::Span,
+) -> Diagnostic {
+    let span = body.expr_span(whole.at);
+    let label = &whole.holds;
+    let holds = label.restrictions().map(|r| {
+        let path = whole.ty.as_ref().map(|ty| sigs.found_in(ty, r));
+        match path.unwrap_or_default().join(".") {
+            path if path.is_empty() => format!("holds a `{r}` value"),
+            path => format!("holds a `{r}` value in `{path}`"),
+        }
+    });
+    let holds = holds.collect::<Vec<_>>().join(", and it ");
+    let of = whole.ty.as_ref().and_then(|ty| sigs.resolved(ty, &span));
+    let what = of.map_or("value".to_string(), |ty| format!("`{ty}`"));
+    let named = match (body.expr(whole.at), &whole.ty) {
+        (Expr::Name(n), Some(ty)) if labels.is_a(body, whole.at, ty) => {
+            format!("`{n}` is a {what}")
+        }
+        (Expr::Name(n), None) => format!("`{n}` gives it a whole value"),
+        _ => format!("a whole {what} is given here"),
+    };
+    Diagnostic {
+        code: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.id,
+        invariant: crate::codes::VALUE_EXCEEDS_SINK_LEVEL.invariant,
+        reason: "value_exceeds_sink_privacy_level",
+        detector: Detector::PatternMatrix,
+        severity: Severity::Error,
+        message: format!("cannot log a whole {what} at privacy level `Public`: it {holds}"),
+        primary_span: span.clone(),
+        related: vec![
+            Related::new(span, format!("{named}, and it {holds}")),
+            Related::new(sink, "`Public` is declared here".to_string()),
+        ],
+        explanation: Some(
+            "`log<Public>` accepts only `Public` values: its contents may be read \
+             by anyone, and a log given a value is given everything in it. What \
+             a function's own parameter is declared to hold, that function's \
+             body answers for; what `log.public` is given, only its caller says."
+                .to_string(),
+        ),
+        repairs: vec![Repair {
+            description: "log the parts that are public, by name, and not the whole \
+                          value"
+                .to_string(),
+            replacement: None,
+        }],
+    }
 }
 
 /// **A function that writes to a public log, given to one whose own body calls
@@ -11031,33 +11173,62 @@ fn privacy_flow(
     // Each of the key's items, by name. A substring matched a parameter
     // called `username` as the user's partition until 2026-09-26 (ADR-0089).
     let items: Vec<&str> = key_text.split(',').map(str::trim).collect();
-    // An item names a partition, or a parameter whose declared type carries
-    // one: `key store, org` with `org: Organization<OrganizationId>` keys by
-    // the tenant as surely as `key store, organization` (ADR-0128).
-    let mut covered: Vec<String> = items.iter().map(|i| i.to_string()).collect();
-    if let Some(sig) = sigs.by_def(def) {
-        for (name, param) in sig.names.iter().zip(&sig.params) {
-            let Some(ty) = param
-                .as_ref()
-                .and_then(crate::resolved::TypeResolution::resolved)
-            else {
+    // An item names a parameter, which tells apart what it gives, or else the
+    // reader's own partition: `key store, org` with `org: Organization<OrganizationId>`
+    // keys what is made of that `org`, as surely as `organization` does (ADR-0128). It
+    // says nothing of whose value is read beside it. With `key supplier`, a buyer's
+    // own price is served to the next buyer; until 2027-01-02 that was told of a
+    // `t: Tenant` with an organization in it, and not of an organization itself.
+    //
+    // Of a `t: Tenant` more is asked, as it was: that no function read beside it
+    // answers an organization or is given one, the record's own or not. An
+    // organization in the key too, and that is not asked.
+    let sig = sigs.by_def(def);
+    let gives = |item: &&str| sig.is_some_and(|s| s.names.iter().any(|n| n == item));
+    let covered = items.iter().filter(|i| !gives(i));
+    let covered: Vec<String> = covered.map(|i| i.to_string()).collect();
+    let mut elsewhere = reads.elsewhere(def);
+    let (mut keyed, mut itself) = (Label::public(), Label::public());
+    if let Some(sig) = sig {
+        for (i, name) in sig.names.iter().enumerate() {
+            let held = held_by(sigs, sig, i);
+            if !items.contains(&name.as_str()) {
+                elsewhere.extend(partitions(&held));
                 continue;
-            };
-            if items.contains(&name.as_str()) {
-                covered.extend(sigs.label(ty).required_cache_partitions());
+            }
+            keyed = keyed.join(&held);
+            let ty = sig.params.get(i).and_then(Option::as_ref);
+            if let Some(ty) = ty.and_then(crate::resolved::TypeResolution::resolved) {
+                itself = itself.join(&sigs.stated(ty));
             }
         }
     }
-    let missing: Vec<String> = label
-        .required_cache_partitions()
-        .into_iter()
-        .filter(|p| !covered.contains(p))
-        .collect();
+    let lacks = |p: &String| {
+        let has = |l: &Label| partitions(l).contains(p);
+        elsewhere.contains(p) || !has(&keyed) || !has(&itself) && has(&reads.beside(def))
+    };
+    let mut missing = label.required_cache_partitions();
+    missing.retain(|p| !covered.contains(p) && lacks(p));
+    missing.dedup();
     if missing.is_empty() {
         return;
     }
 
     let span = key_policy.map_or(cache_span, |k| k.span.clone());
+
+    // In the key, that word is the parameter.
+    let named: Vec<String> = missing
+        .iter()
+        .filter(|p| gives(&p.as_str()))
+        .cloned()
+        .collect();
+    let rename = match named.is_empty() {
+        true => String::new(),
+        false => format!(
+            "give the parameter `{}` another name, then ",
+            named.join("` and `")
+        ),
+    };
 
     out.push(Diagnostic {
         code: "PW5004",
@@ -11083,7 +11254,7 @@ fn privacy_flow(
         )),
         repairs: vec![Repair {
             description: format!(
-                "add {} to the key, or make the cache private",
+                "{rename}add {} to the key, or make the cache private",
                 missing.join(" and ")
             ),
             replacement: None,

@@ -101,14 +101,14 @@ MUTANTS = [
     (
         "what the host reads of the session is nobody's",
         CHECK,
-        "if the_host_reads_the_session(decl, sig, given.as_ref()) {",
-        "if false && the_host_reads_the_session(decl, sig, given.as_ref()) {",
+        "if the_host_reads_the_session(decl, sig, sigs) {",
+        "if false && the_host_reads_the_session(decl, sig, sigs) {",
     ),
     (
         "what the host answers of whom it is given is the session's",
         CHECK,
-        "unsaid && given.is_none()",
-        "unsaid && (given.is_none() || true)",
+        "unsaid && !given\n",
+        "unsaid && (!given || true)\n",
     ),
     (
         "a secret that the host answers says whose it is",
@@ -125,8 +125,8 @@ MUTANTS = [
     (
         "one that answers nothing keeps the session's",
         CHECK,
-        "by_the_host && answers.is_some() && unsaid",
-        "by_the_host && (answers.is_some() || true) && unsaid",
+        "decl.body.is_none() && answers.is_some() && crate",
+        "decl.body.is_none() && (answers.is_some() || true) && crate",
     ),
     (
         "what a user's query reads of it is the session's",
@@ -149,8 +149,8 @@ MUTANTS = [
     (
         "all that the host answers is the session's",
         CHECK,
-        'decl.body.is_none() && row.any(|e| e.path == "session.read")',
-        "decl.body.is_none() && row.next().is_some()",
+        'answers.is_some() && crate::effects::row_covers(&row, "session.read")',
+        "answers.is_some() && !row.is_empty()",
     ),
     (
         "a secret is told to be kept apart",

@@ -123,8 +123,8 @@ MUTANTS = [
         "a schedule's arguments are related to nothing",
         COMPILER,
         VALUES,
-        '                "query" | "subscription" | "navigate" | "schedule" | "unschedule"\n',
-        '                "query" | "subscription" | "navigate"\n',
+        '                || matches!(keyword.as_str(), "navigate" | "schedule" | "unschedule"))\n',
+        '                || matches!(keyword.as_str(), "navigate"))\n',
     ),
     (
         "a schedule's time is related as the command's argument",

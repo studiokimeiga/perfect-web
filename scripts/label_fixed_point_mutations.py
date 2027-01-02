@@ -228,14 +228,14 @@ MUTANTS = [
     (
         "what a lambda does is not read",
         LABELS,
-        "                self.does(body, *inner).join(&self.answers(body, *inner))\n",
-        "                self.answers(body, *inner)\n",
+        "                let done = self.does(body, *inner).join(&self.answers(body, *inner));\n",
+        "                let done = self.answers(body, *inner);\n",
     ),
     (
         "what a lambda answers is not read",
         LABELS,
-        "                self.does(body, *inner).join(&self.answers(body, *inner))\n",
-        "                self.does(body, *inner)\n",
+        "                let done = self.does(body, *inner).join(&self.answers(body, *inner));\n",
+        "                let done = self.does(body, *inner);\n",
     ),
     (
         "what a declaration answers is not read",
@@ -327,8 +327,8 @@ MUTANTS = [
     (
         "a declaration logs by its written row alone",
         LABELS,
-        "            logs: done.logs || sig.effects.iter().any(|e| is_public_log(e)),\n",
-        "            logs: sig.effects.iter().any(|e| is_public_log(e)),\n",
+        "        let logs = done.logs || sig.effects.iter().any(|e| is_public_log(e));\n",
+        "        let logs = sig.effects.iter().any(|e| is_public_log(e));\n",
     ),
     (
         "a level written by its path is another",

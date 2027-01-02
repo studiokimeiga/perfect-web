@@ -1812,6 +1812,20 @@ e14-labels-across-views-2:
      } > docs/evidence/E14/labels-across-views-2.txt
     @grep -E "^baseline|mutants killed" docs/evidence/E14/labels-across-views-2.txt
 
+# A value given whole gives what is in it, and `subscribe X(..)` is one read
+# with `subscription X(..)`. The regression tests and a mutant per piece.
+e14-a-value-given-whole:
+    @{ echo "A value given whole gives what is in it"; echo; \
+       echo "produced by: just e14-a-value-given-whole"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== regression tests (compiler/pw-core/tests: a_value_given_whole.rs, subscribe_reads_what_it_names.rs)"; echo; \
+       cargo test --locked -p pw-core --test a_value_given_whole --test subscribe_reads_what_it_names 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/a_value_given_whole_mutations.py)"; echo; \
+       python3 scripts/a_value_given_whole_mutations.py; \
+     } > docs/evidence/E14/a-value-given-whole.txt
+    @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/a-value-given-whole.txt
+
 # Its suite runs on the build it makes first, as every recipe's does (track
 # evidence-integrity: it ran on whatever a worktree or a shard had built).
 # ADR-0132: the browser's resume decision knows what the build compiled.

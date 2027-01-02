@@ -110,6 +110,7 @@ use crate::privacy::{Label, Restriction};
 use crate::resolve::DefId;
 use crate::resolved::{Builtin, Primitive, ResolvedType, TypeResolution};
 use crate::signatures::{Signature, Signatures};
+use crate::values::{CaseNamed, Ty};
 
 /// **What calling a value may do**, whatever its type says. A value that is no
 /// function, or a function that does none of this, is the default; a record
@@ -131,6 +132,35 @@ pub struct Function {
     pub hands_a_logger: bool,
     /// What decided that it is this function and no other.
     pub chosen: Label,
+    /// It writes to a public log, and its own text does not say of what type
+    /// everything it is given is: `log.public` takes any. What a value of a
+    /// stated type holds, the function's own body answers for.
+    pub takes_any: bool,
+    /// What is in each value it gives all of to a function it is given.
+    pub hands_whole: Label,
+    /// The one it may give a function it is given, that writes to a public
+    /// log, takes any value there.
+    pub hands_any: bool,
+    /// What it compares of a type its own text does not say, whose answer
+    /// tells what is in it: `fn same<T>(a: T, b: T) { a == b }`.
+    pub compares: Compared,
+}
+
+/// Each type parameter whose values are compared, and whether any of a type
+/// the program does not say are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compared {
+    of: BTreeSet<(DefId, u32)>,
+    any: bool,
+}
+
+impl Compared {
+    fn join(&self, other: &Compared) -> Compared {
+        Compared {
+            of: self.of.union(&other.of).copied().collect(),
+            any: self.any || other.any,
+        }
+    }
 }
 
 impl Function {
@@ -142,6 +172,10 @@ impl Function {
             hands: self.hands.join(&other.hands),
             hands_a_logger: self.hands_a_logger || other.hands_a_logger,
             chosen: self.chosen.join(&other.chosen),
+            takes_any: self.takes_any || other.takes_any,
+            hands_whole: self.hands_whole.join(&other.hands_whole),
+            hands_any: self.hands_any || other.hands_any,
+            compares: self.compares.join(&other.compares),
         }
     }
 }
@@ -551,6 +585,8 @@ pub struct Labels<'a> {
     raises: RefCell<BTreeMap<(NodeId, bool, bool), Ways>>,
     /// What calling each binding's value may do.
     functions: BTreeMap<Binder, Function>,
+    /// What each `let` of one name gives it.
+    lets: BTreeMap<Binder, ExprId>,
     /// The expressions a call names its callee by, each a call's own to read.
     callees: BTreeSet<ExprId>,
     /// Is this declaration nested in another?
@@ -597,6 +633,8 @@ struct Fed {
     /// The callee, or another function it is given, may give it one that
     /// writes to a public log.
     a_logger: bool,
+    /// And that takes any value there.
+    any: bool,
 }
 
 /// **What a public log is told by one call.**
@@ -610,6 +648,20 @@ pub struct Sink {
     pub reaching: Vec<(ExprId, Label)>,
     /// What the callee's own body gives the function named, and the callee.
     pub handed: Option<(ExprId, Label)>,
+    /// Each value the log is given all of, where the function that writes to
+    /// it does not say of what type: a record with a secret in it is no
+    /// secret, and a log that is given the record is told the secret.
+    pub whole: Vec<Whole>,
+}
+
+/// A value given away whole.
+pub struct Whole {
+    /// The value, or the function that is called with it.
+    pub at: ExprId,
+    /// What is known of its type, where the call it is given by says any.
+    pub ty: Option<Ty>,
+    /// What is in it.
+    pub holds: Label,
 }
 
 /// **A function or a command named as a handler**: `on:blur={save}`, which is
@@ -851,6 +903,7 @@ impl<'a> Labels<'a> {
             ways_to_use: RefCell::default(),
             raises: RefCell::default(),
             functions: around.functions,
+            lets: BTreeMap::new(),
             callees: BTreeSet::new(),
             nested: around.nested,
             root: body.root,
@@ -900,6 +953,13 @@ impl<'a> Labels<'a> {
                 }
                 Expr::Call { callee, .. } => {
                     me.callees.insert(*callee);
+                }
+                Expr::Let {
+                    pat: Some(pat),
+                    init: Some(init),
+                    ..
+                } if matches!(body.pat(*pat), HPat::Bind { mutable: false, .. }) => {
+                    me.lets.insert(Binder::Pattern(*pat), *init);
                 }
                 // What a lambda is given, its declaration was not written with.
                 Expr::Lambda { params, .. } => {
@@ -1143,6 +1203,7 @@ impl<'a> Labels<'a> {
                 .fold(Label::public(), |l, (told, _)| l.join(told));
             let mut function = Function {
                 logs: fed.a_logger,
+                takes_any: fed.any,
                 ..Function::default()
             };
             for (i, g) in site.given.iter().enumerate() {
@@ -3653,8 +3714,15 @@ impl<'a> Labels<'a> {
             .and_then(|s| s.calls.get(&sig.definition))
             .cloned()
             .unwrap_or_default();
+        let logs = done.logs || sig.effects.iter().any(|e| is_public_log(e));
+        let any = |p: &Option<TypeResolution>| {
+            let stated = p.as_ref().and_then(TypeResolution::resolved);
+            stated.is_none_or(takes_any)
+        };
         Function {
-            logs: done.logs || sig.effects.iter().any(|e| is_public_log(e)),
+            logs,
+            // A `host` function has no body to answer for what it is given.
+            takes_any: logs && (self.sigs.is_host(sig.definition) || sig.params.iter().any(any)),
             given: done.around,
             around: done.around && self.nested,
             ..done
@@ -3702,6 +3770,7 @@ impl<'a> Labels<'a> {
                     .filter(|l| !l.is_public() && self.returns_to_it(site, index)),
                 a_logger: callee.hands_a_logger
                     || (0..given.len()).any(|i| i != index && gives[i].hands_a_logger),
+                any: callee.hands_any || (0..given.len()).any(|i| i != index && gives[i].hands_any),
             })
             .collect()
     }
@@ -3778,8 +3847,25 @@ impl<'a> Labels<'a> {
                 Some(sig) => self.declared(sig),
                 None => self.function(body, *base),
             },
-            Expr::Lambda { body: inner, .. } => {
-                self.does(body, *inner).join(&self.answers(body, *inner))
+            Expr::Lambda {
+                body: inner,
+                params,
+                ..
+            } => {
+                let done = self.does(body, *inner).join(&self.answers(body, *inner));
+                // Its own calls answer for what it is given where the type of
+                // that is known, and say nothing of it where it is not.
+                let own = patterns(body, params);
+                let unsaid = |id: ExprId| {
+                    let named = self.types.lexical().binder(id);
+                    named.is_some_and(|b| own.contains(&b)) && self.unsaid(&self.known(body, id))
+                };
+                let unsaid = done.logs && body.walk_from(*inner).into_iter().any(unsaid);
+                // And what it answers may be a function that takes any.
+                Function {
+                    takes_any: done.takes_any || unsaid,
+                    ..done
+                }
             }
             Expr::If { cond, then, els } => {
                 chosen_by(any(&mut std::iter::once(*then).chain(*els)), *cond)
@@ -3818,6 +3904,22 @@ impl<'a> Labels<'a> {
     pub fn does(&self, body: &Body, root: ExprId) -> Function {
         let mut out = Function::default();
         for id in body.walk_from(root) {
+            if let Expr::Binary {
+                op: BinOp::Cmp(_),
+                lhs,
+                rhs,
+            } = body.expr(id)
+                && !self.tells_nothing(body, *lhs)
+                && !self.tells_nothing(body, *rhs)
+            {
+                // The two are of one type, which either may say.
+                let sides = [lhs, rhs].map(|side| self.known(body, *side));
+                let unsaid = sides.iter().all(|t| self.unsaid(t));
+                for side in &sides {
+                    self.parameters(side, &mut out.compares.of);
+                }
+                out.compares.any |= unsaid;
+            }
             let Some(site) = self.site(body, id) else {
                 continue;
             };
@@ -3832,10 +3934,20 @@ impl<'a> Labels<'a> {
                 None => l,
             };
             out.logs |= callee.logs || values.iter().any(|(_, f)| f.logs);
+            for ty in self.compared_by(body, &site, &callee) {
+                self.parameters(&ty, &mut out.compares.of);
+                out.compares.any |= self.unsaid(&ty);
+            }
             if callee.given {
                 out.given = true;
                 out.around |= callee.around;
                 out.hands_a_logger |= callee.hands_a_logger || values.iter().any(|(_, f)| f.logs);
+                out.hands_any |= callee.hands_any || values.iter().any(|(_, f)| f.takes_any);
+                out.hands_whole = values
+                    .iter()
+                    .fold(out.hands_whole.join(&callee.hands_whole), |l, (v, _)| {
+                        l.join(&self.inside(body, *v))
+                    });
                 let hands = values
                     .iter()
                     .fold(callee.hands.join(&callee.chosen), |l, (v, _)| {
@@ -3861,11 +3973,13 @@ impl<'a> Labels<'a> {
                 let function = &values[fed.index].1;
                 out.given = true;
                 out.around |= function.around;
-                out.hands_a_logger |= fed.a_logger
-                    || values
-                        .iter()
-                        .enumerate()
-                        .any(|(i, (_, f))| i != fed.index && f.logs);
+                let others = || (0..values.len()).filter(|i| *i != fed.index);
+                out.hands_a_logger |= fed.a_logger || others().any(|i| values[i].1.logs);
+                out.hands_any |= fed.any || others().any(|i| values[i].1.takes_any);
+                out.hands_whole = others().fold(out.hands_whole.clone(), |l, i| {
+                    l.join(&self.inside(body, values[i].0))
+                        .join(&values[i].1.hands_whole)
+                });
                 let hands = fed
                     .when
                     .iter()
@@ -3902,14 +4016,27 @@ impl<'a> Labels<'a> {
                         .chain(std::iter::once((site.named, callee.chosen.clone())))
                         .collect(),
                     handed: None,
+                    whole: self.whole(body, &site, &callee),
                 });
             }
             for fed in self.fed(body, &site) {
                 let value = site.given[fed.index].value;
+                let function = self.function(body, value);
                 if matches!(body.expr(value), Expr::Lambda { .. }) {
+                    // Its own calls are read where they are, and say nothing
+                    // of what is in a value whose type its text does not say.
+                    let whole = self.handed_whole(body, &site, fed.index, &function);
+                    if !whole.is_empty() {
+                        out.push(Sink {
+                            at: id,
+                            names: value,
+                            reaching: Vec::new(),
+                            handed: None,
+                            whole,
+                        });
+                    }
                     continue;
                 }
-                let function = self.function(body, value);
                 if fed.a_logger {
                     // It gives what it holds to one that logs.
                     out.push(Sink {
@@ -3917,6 +4044,7 @@ impl<'a> Labels<'a> {
                         names: value,
                         reaching: vec![(value, function.hands.clone())],
                         handed: None,
+                        whole: Vec::from_iter(self.held(value, &function.hands_whole, fed.any)),
                     });
                 }
                 if !function.logs {
@@ -3929,12 +4057,14 @@ impl<'a> Labels<'a> {
                     .map(|(l, by)| (by, l))
                     .collect();
                 reaching.extend(fed.back.map(|l| (value, l)));
+                let whole = self.handed_whole(body, &site, fed.index, &function);
                 reaching.push((value, function.chosen));
                 out.push(Sink {
                     at: id,
                     names: value,
                     reaching,
                     handed: Some((site.named, callee.hands.clone())),
+                    whole,
                 });
             }
         }
@@ -3948,6 +4078,7 @@ impl<'a> Labels<'a> {
                         .map(|(e, l)| (e, self.let_through(sig, true, 0, l)))
                         .collect(),
                     handed: None,
+                    whole: Vec::new(),
                 });
             }
         }
@@ -3985,6 +4116,255 @@ impl<'a> Labels<'a> {
         told.map(|(label, at)| (at, label)).collect()
     }
 
+    /// **What is known of the type of `id`**, by the checker's typer, and
+    /// where that says nothing, by the function written here: a `fn() { c }`
+    /// kept in a `let` gives a `Creds`, which no annotation states.
+    pub(crate) fn known(&self, body: &Body, id: ExprId) -> Ty {
+        self.known_within(body, id, &mut BTreeSet::new())
+    }
+
+    fn known_within(&self, body: &Body, id: ExprId, within: &mut BTreeSet<ExprId>) -> Ty {
+        let known = self.types.known(body, id);
+        if !matches!(known, Ty::Unknown) || !within.insert(id) {
+            return known;
+        }
+        let answered = |f: Ty| match f {
+            Ty::Builtin(Builtin::Function, mut shape) => shape.pop().unwrap_or(Ty::Unknown),
+            _ => Ty::Unknown,
+        };
+        match body.expr(id) {
+            Expr::Name(_) => match self
+                .types
+                .lexical()
+                .binder(id)
+                .and_then(|b| self.lets.get(&b))
+            {
+                Some(init) => self.known_within(body, *init, within),
+                None => known,
+            },
+            Expr::Lambda {
+                params,
+                body: inner,
+                ..
+            } => {
+                let params = crate::values::lambda_params(body, params);
+                let mut shape = vec![Ty::Unknown; params.len()];
+                shape.push(self.known_within(body, *inner, within));
+                Ty::Builtin(Builtin::Function, shape)
+            }
+            Expr::Block { stmts } => match stmts.last() {
+                Some(last) => self.known_within(body, *last, within),
+                None => known,
+            },
+            Expr::Call { callee, .. } => answered(self.known_within(body, *callee, within)),
+            Expr::Binary {
+                op: BinOp::Pipe,
+                rhs,
+                ..
+            } => match body.expr(*rhs) {
+                Expr::Call { .. } => self.known_within(body, *rhs, within),
+                _ => answered(self.known_within(body, *rhs, within)),
+            },
+            _ => known,
+        }
+    }
+
+    /// What the value of `id` is, and what is in it.
+    pub(crate) fn all_of(&self, body: &Body, id: ExprId) -> Label {
+        self.label(body, id).join(&self.inside(body, id))
+    }
+
+    /// What is in the value of `id`, which its own label does not say.
+    pub fn inside(&self, body: &Body, id: ExprId) -> Label {
+        self.sigs.inside_known(&self.known(body, id))
+    }
+
+    /// Is part of `ty` not said here?
+    fn unsaid(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Primitive(_) => false,
+            Ty::Unknown | Ty::Var(_) | Ty::Any => true,
+            Ty::Parameter { binder, .. } => !self.types.binds(*binder),
+            Ty::Builtin(_, args) | Ty::Nominal(_, args) => args.iter().any(|a| self.unsaid(a)),
+        }
+    }
+
+    /// Each type parameter of this declaration a value of type `ty` may hold
+    /// one of.
+    fn parameters(&self, ty: &Ty, out: &mut BTreeSet<(DefId, u32)>) {
+        if let Ty::Parameter { binder, index } = ty
+            && self.types.binds(*binder)
+        {
+            out.insert((*binder, *index));
+        }
+        for arg in self.sigs.held(ty) {
+            self.parameters(arg, out);
+        }
+    }
+
+    /// Is `id` a value with nothing in it, `None`, `[]` or `State.Empty`?
+    /// What is the same as it has nothing in it either, and what is not says
+    /// only that.
+    fn tells_nothing(&self, body: &Body, id: ExprId) -> bool {
+        use crate::values::{bare_case, case_named_at};
+        let (ws, lexical) = (self.sigs.workspace(), self.types.lexical());
+        let empty = |(def, case): (DefId, usize)| {
+            let cases = self.sigs.type_decl(def).and_then(|t| t.variants.as_ref());
+            cases
+                .and_then(|cases| cases.get(case))
+                .is_some_and(|(_, payload)| payload.is_empty())
+        };
+        let at = self.sigs.unit_of(self.module);
+        match body.expr(id) {
+            Expr::List { items } => items.is_empty(),
+            Expr::Name(n) if lexical.binder(id).is_none() => {
+                n == "None"
+                    || at
+                        .and_then(|at| bare_case(self.sigs, ws, at, n))
+                        .is_some_and(empty)
+            }
+            Expr::Name(_) => {
+                let kept = lexical.binder(id).and_then(|b| self.lets.get(&b));
+                kept.is_some_and(|init| self.tells_nothing(body, *init))
+            }
+            Expr::Field { .. } => {
+                let case = at.and_then(|at| case_named_at(self.sigs, ws, at, body, lexical, id));
+                matches!(case, Some(CaseNamed::Case(def, case)) if empty((def, case)))
+            }
+            _ => false,
+        }
+    }
+
+    /// **What the function `site` calls is given all of**, to write to a
+    /// public log, of a type its own text does not say. Where the text says
+    /// `c: Creds`, its body answers for what of `c` it writes; where it says
+    /// `x: T`, only the call says what `x` holds.
+    fn whole(&self, body: &Body, site: &Site<'_>, callee: &Function) -> Vec<Whole> {
+        let mut out = Vec::new();
+        for g in &site.given {
+            let ty = self.known(body, g.value);
+            // What its own text says of it, and where it says nothing. One
+            // with no text, a `host` function's, answers for none of it.
+            let says = match (site.callee, g.parameter) {
+                (Callee::Declared(sig), Some(at)) => {
+                    if !self.writes(sig, site.called, at) {
+                        continue;
+                    }
+                    stated(sig, at).filter(|_| !self.sigs.is_host(sig.definition))
+                }
+                (Callee::Value(_), _) if !callee.takes_any => continue,
+                _ => None,
+            };
+            let given = self.given_of(says, ty).into_iter();
+            out.extend(given.map(|(_, ty)| (g.value, ty)));
+        }
+        self.telling(out)
+    }
+
+    /// What is given of a value of type `ty` where the callee says it takes
+    /// `stated`: what each type parameter there stands for, where the value
+    /// may hold one, and all of it where nothing is said.
+    fn given_of(&self, stated: Option<&ResolvedType>, ty: Ty) -> Vec<(Option<ResolvedType>, Ty)> {
+        let Some(stated) = stated else {
+            return vec![(None, ty)];
+        };
+        let mut bound = Vec::new();
+        stands_for(stated, &ty, &|d, i| self.sigs.holds(d, i), &mut bound);
+        let bound = bound.into_iter();
+        bound.map(|(p, ty)| (Some(p), ty)).collect()
+    }
+
+    /// **What `site`'s callee may give all of to `function`**, the value it is
+    /// given at `index`: what the callee says it calls it with, `fn(Creds)`,
+    /// what stands for `T` in `fn(T)` among the call's other values, and what
+    /// each other function there gives one it is given.
+    fn handed_whole(
+        &self,
+        body: &Body,
+        site: &Site<'_>,
+        index: usize,
+        function: &Function,
+    ) -> Vec<Whole> {
+        if !function.takes_any {
+            return Vec::new();
+        }
+        let value = |i: usize| site.given[i].value;
+        let others = || (0..site.given.len()).filter(|i| *i != index);
+        let says = |i: usize| match site.callee {
+            Callee::Declared(sig) => stated(sig, site.given[i].parameter?),
+            Callee::Value(_) => None,
+        };
+        let taken = says(index).filter(|t| t.as_builtin() == Some(Builtin::Function));
+        let mut out = Vec::new();
+        let mut held = Vec::new();
+        for i in others() {
+            let hands = self.function(body, value(i)).hands_whole;
+            held.extend(self.held(value(i), &hands, true));
+        }
+        if let Some((_, takes)) = taken.and_then(|t| t.args().split_last()) {
+            out.extend(takes.iter().map(|t| (value(index), Ty::of(t))));
+            for i in others() {
+                let given = self.given_of(says(i), self.known(body, value(i)));
+                // Of a parameter that says nothing, anything may be.
+                let given = given.into_iter().filter(|(p, _)| {
+                    (p.as_ref()).is_none_or(|p| takes.iter().any(|t| mentions(t, p)))
+                });
+                out.extend(given.map(|(_, ty)| (value(i), ty)));
+            }
+        } else {
+            // It says nothing of what it calls it with. What it does of a
+            // value of a type it states, its own text says.
+            let hands = self.called(body, site).hands_whole;
+            held.extend(self.held(site.named, &hands, true));
+            let host =
+                matches!(site.callee, Callee::Declared(s) if self.sigs.is_host(s.definition));
+            for i in others() {
+                let says = says(i).filter(|_| !host);
+                let given = self.given_of(says, self.known(body, value(i)));
+                out.extend(given.into_iter().map(|(_, ty)| (value(i), ty)));
+            }
+        }
+        let mut out = self.telling(out);
+        out.extend(held);
+        out
+    }
+
+    /// Each of `whole` that holds something private.
+    fn telling(&self, whole: Vec<(ExprId, Ty)>) -> Vec<Whole> {
+        let telling = whole.into_iter().map(|(at, ty)| Whole {
+            at,
+            holds: self.sigs.inside_known(&ty),
+            ty: Some(ty),
+        });
+        telling.filter(|w| !w.holds.is_public()).collect()
+    }
+
+    /// What the function `at` gives all of to one it is given, that takes any.
+    fn held(&self, at: ExprId, holds: &Label, any: bool) -> Option<Whole> {
+        (any && !holds.is_public()).then(|| Whole {
+            at,
+            ty: None,
+            holds: holds.clone(),
+        })
+    }
+
+    /// Is `ty` the type of the value `id` itself, and not of what a function
+    /// it names is called with?
+    pub fn is_a(&self, body: &Body, id: ExprId, ty: &Ty) -> bool {
+        let known = self.known(body, id).key();
+        known.is_some() && known == ty.key()
+    }
+
+    /// Does what `sig` is given at `at` reach a public log it writes to? Where
+    /// its row says that it writes to one, everything it is given does.
+    fn writes(&self, sig: &Signature, called: bool, at: usize) -> bool {
+        called && sig.effects.iter().any(|e| is_public_log(e))
+            || self
+                .summaries
+                .and_then(|s| s.reach.get(&sig.definition))
+                .is_some_and(|r| r.contains(&at))
+    }
+
     /// What `given` tells a public log that `site`'s callee writes to. A
     /// function whose row says it logs publicly is given nothing private: its
     /// row is its promise. Where only the body says so, what the body lets
@@ -4006,11 +4386,7 @@ impl<'a> Labels<'a> {
         if called && sig.effects.iter().any(|e| is_public_log(e)) {
             return label;
         }
-        if !self
-            .summaries
-            .and_then(|s| s.reach.get(&sig.definition))
-            .is_some_and(|r| r.contains(&at))
-        {
+        if !self.writes(sig, called, at) {
             return Label::public();
         }
         let stated = sig
@@ -4075,7 +4451,65 @@ impl<'a> Labels<'a> {
         found
     }
 
+    /// **What a call's answer tells of what is in the values it is given**:
+    /// nothing, unless the callee, or a function it is given, compares values
+    /// of a type its own text does not say.
+    fn compared(&self, body: &Body, id: ExprId) -> Label {
+        let Some(site) = self.site(body, id) else {
+            return Label::public();
+        };
+        let compared = self.compared_by(body, &site, &self.called(body, &site));
+        let compared = compared.iter().map(|ty| self.sigs.inside_known(ty));
+        compared.fold(Label::public(), |l, told| l.join(&told))
+    }
+
+    /// The type of each value `site`'s call compares, as far as the values it
+    /// is given say: what stands for `K` where its callee compares `K`s, and
+    /// every one of them where that is not known.
+    fn compared_by(&self, body: &Body, site: &Site<'_>, callee: &Function) -> Vec<Ty> {
+        let known = |g: &Given| self.known(body, g.value);
+        let every = || site.given.iter().map(known).collect();
+        // A function written here compares what this one's own text says it
+        // does: the `K`s of this declaration, whoever calls it.
+        let given = site.given.iter();
+        let given: Vec<Compared> = given
+            .map(|g| self.function(body, g.value).compares)
+            .collect();
+        let binds = |binder: &DefId| self.types.binds(*binder);
+        let bound = |c: &Compared| c.of.iter().all(|(d, _)| binds(d));
+        if callee.compares.any || given.iter().any(|c| c.any || !bound(c)) {
+            return every();
+        }
+        let mut out = Vec::new();
+        for (binder, index) in &callee.compares.of {
+            let Callee::Declared(sig) = site.callee else {
+                // One written here compares what the `==` in it says.
+                if binds(binder) {
+                    continue;
+                }
+                return every();
+            };
+            let mut bound = Vec::new();
+            for g in &site.given {
+                if let Some(p) = g.parameter.and_then(|at| stated(sig, at)) {
+                    stands_for(p, &known(g), &|_, _| true, &mut bound);
+                }
+            }
+            bound.retain(|(p, _)| mentions_at(p, (*binder, *index)));
+            let said = bound.iter().any(|(_, ty)| !self.unsaid(ty));
+            if !said && !binds(binder) {
+                return every();
+            }
+            out.extend(bound.into_iter().map(|(_, ty)| ty));
+        }
+        out
+    }
+
     fn label_of(&self, body: &Body, id: ExprId) -> Label {
+        self.made_of(body, id).join(&self.compared(body, id))
+    }
+
+    fn made_of(&self, body: &Body, id: ExprId) -> Label {
         match body.expr(id) {
             // The binding the name means here (ADR-0063). A declaration
             // named as a value is labelled by what calling it makes, as a
@@ -4207,6 +4641,20 @@ impl<'a> Labels<'a> {
                 rhs,
                 ..
             } if matches!(body.expr(*rhs), Expr::Call { .. }) => self.label(body, *rhs),
+            // Two records are the same where all that is in them is, so what
+            // is in them is in the answer.
+            Expr::Binary {
+                op: BinOp::Cmp(_),
+                lhs,
+                rhs,
+            } => {
+                let told = self.label(body, *lhs).join(&self.label(body, *rhs));
+                if self.tells_nothing(body, *lhs) || self.tells_nothing(body, *rhs) {
+                    return told;
+                }
+                told.join(&self.inside(body, *lhs))
+                    .join(&self.inside(body, *rhs))
+            }
             Expr::Binary { lhs, rhs, .. } => self.label(body, *lhs).join(&self.label(body, *rhs)),
             Expr::Unary { operand, .. } => self.label(body, *operand),
 
@@ -4489,6 +4937,52 @@ fn holds_a_function(sigs: &Signatures, ty: &ResolvedType, seen: &mut BTreeSet<De
         .chain(&declared.representation)
         .filter_map(TypeResolution::resolved)
         .any(|t| holds_a_function(sigs, t, seen))
+}
+
+/// What `sig` says of the value it is given at `at`.
+fn stated(sig: &Signature, at: usize) -> Option<&ResolvedType> {
+    sig.params.get(at)?.as_ref()?.resolved()
+}
+
+/// May a value of this type be of a type the text that says it does not:
+/// does it mention a type parameter?
+fn takes_any(ty: &ResolvedType) -> bool {
+    ty.parameter_binding().is_some() || ty.args().iter().any(takes_any)
+}
+
+/// **What each type parameter in `stated` stands for** where a value of type
+/// `ty` is given: `T` is `Creds` where `List<T>` is given a `List<Creds>`.
+/// Where the two have no such shape, all of `ty` stands for all of `stated`.
+/// Only what `held` says a declared type holds of what it is applied to.
+fn stands_for(
+    stated: &ResolvedType,
+    ty: &Ty,
+    held: &dyn Fn(DefId, usize) -> bool,
+    out: &mut Vec<(ResolvedType, Ty)>,
+) {
+    if !takes_any(stated) {
+        return;
+    }
+    let args = match ty {
+        Ty::Nominal(def, args) if stated.def_id() == Some(*def) => Some(args),
+        Ty::Builtin(ctor, args) if stated.as_builtin() == Some(*ctor) => Some(args),
+        _ => None,
+    };
+    match args.filter(|args| args.len() == stated.args().len()) {
+        Some(args) if stated.parameter_binding().is_none() => {
+            for (i, (s, t)) in stated.args().iter().zip(args).enumerate() {
+                if stated.def_id().is_none_or(|def| held(def, i)) {
+                    stands_for(s, t, held, out);
+                }
+            }
+        }
+        _ => out.push((stated.clone(), ty.clone())),
+    }
+}
+
+/// Is the type parameter bound at `at` anywhere in `ty`?
+fn mentions_at(ty: &ResolvedType, at: (DefId, u32)) -> bool {
+    ty.parameter_binding() == Some(at) || ty.args().iter().any(|a| mentions_at(a, at))
 }
 
 /// The bindings these patterns make.

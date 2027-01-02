@@ -25,8 +25,8 @@ MUTANTS = [
     (
         "a `subscription` reads a query too",
         CHECK,
-        '                "subscription" => (&[DeclKind::Subscription], "a subscription"),\n',
-        '                "subscription" => (&[DeclKind::Subscription, DeclKind::Query], "a subscription"),\n',
+        '                "subscription" | "subscribe" => (&[DeclKind::Subscription], "a subscription"),\n',
+        '                "subscription" | "subscribe" => (&[DeclKind::Subscription, DeclKind::Query], "a subscription"),\n',
     ),
     (
         "a `query` reads a subscription too",

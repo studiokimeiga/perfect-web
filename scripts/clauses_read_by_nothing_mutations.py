@@ -69,8 +69,10 @@ MUTANTS = [
     (
         "a statement's block is one too",
         NAMES,
-        "                    self.opens = Some(keyword);\n",
-        "                    let _ = keyword;\n",
+        "                    self.opens = Some(keyword);\n"
+        "                    self.scoped(first.clone(), |w| w.expr(b));\n",
+        "                    let _ = keyword;\n"
+        "                    self.scoped(first.clone(), |w| w.expr(b));\n",
     ),
     (
         "a clause's block is one too",
@@ -257,14 +259,14 @@ MUTANTS = [
     (
         "an `observe`'s reads none",
         POLICY,
-        '        "observe" | "subscribe" => &["scope"],\n',
-        '        "subscribe" => &["scope"],\n',
+        '        "observe" | "subscribe" | "subscription" => &["scope"],\n',
+        '        "subscribe" | "subscription" => &["scope"],\n',
     ),
     (
         "a `subscribe`'s reads none",
         POLICY,
-        '        "observe" | "subscribe" => &["scope"],\n',
-        '        "observe" => &["scope"],\n',
+        '        "observe" | "subscribe" | "subscription" => &["scope"],\n',
+        '        "observe" | "subscription" => &["scope"],\n',
     ),
     (
         "a `subtree`'s reads none",
@@ -306,8 +308,8 @@ MUTANTS = [
     (
         "a resource's scope is read by nothing",
         CHECK,
-        '"observe" | "subscribe" | "resource") => {\n',
-        '"observe" | "subscribe") => {\n',
+        '"observe" | "subscribe" | "subscription" | "resource"\n',
+        '"observe" | "subscribe" | "subscription"\n',
     ),
     (
         "a resource is told as a subscription",

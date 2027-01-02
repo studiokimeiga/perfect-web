@@ -140,7 +140,7 @@ fn render_decl(
                 && let Expr::Keyword {
                     keyword, modifiers, ..
                 } = body.expr(*init)
-                && matches!(keyword.as_str(), "query" | "subscription")
+                && crate::hir::reads_a_declaration(keyword)
             {
                 binding_reads.push((name.clone(), modifiers.first().cloned().unwrap_or_default()));
             }
@@ -178,7 +178,7 @@ fn render_decl(
             let reads = match body.expr(*init) {
                 Expr::Keyword {
                     keyword, modifiers, ..
-                } if matches!(keyword.as_str(), "query" | "subscription") => {
+                } if crate::hir::reads_a_declaration(keyword) => {
                     modifiers.first().cloned().unwrap_or_default()
                 }
                 _ => String::new(),
@@ -344,7 +344,7 @@ fn imported_resources(hir: &Hir, body: &Body, roots: &[NodeId]) -> Vec<String> {
         else {
             continue;
         };
-        if !matches!(keyword.as_str(), "query" | "command" | "subscription") {
+        if !(keyword == "command" || crate::hir::reads_a_declaration(keyword)) {
             continue;
         }
         if let Some(n) = modifiers.first()
@@ -827,7 +827,7 @@ fn expr_text(body: &Body, id: ExprId, ctx: &Ctx<'_>) -> Result<String, String> {
             modifiers,
             args,
             ..
-        } if matches!(keyword.as_str(), "query" | "command" | "subscription") => {
+        } if (keyword == "command" || crate::hir::reads_a_declaration(keyword)) => {
             let name = modifiers.first().cloned().unwrap_or_default();
             let rendered: Result<Vec<String>, String> =
                 args.iter().map(|a| expr_text(body, *a, ctx)).collect();
