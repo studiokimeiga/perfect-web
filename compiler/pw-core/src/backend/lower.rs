@@ -750,7 +750,7 @@ pub fn handler(
     // the same name is in `locals`, and wins.
     // Of two that the page holds under one name, it is the one that stands
     // before the handler's markup (ADR-0486).
-    let read: BTreeSet<_> = crate::lexical::reached(hir, decl_id, types.lexical(), lambda)
+    let read: BTreeSet<_> = crate::lexical::reached(cx.sigs, hir, decl_id, &types, lambda)
         .into_values()
         .collect();
     for (name, _, declared) in crate::page_values::signals_of(body) {

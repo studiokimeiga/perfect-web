@@ -920,6 +920,43 @@ fn a_views_function_reads_the_signal_of_the_view_it_is_in() {
     }
 }
 
+/// `s.bump` calls `bump(s)`, so what that function reads, the handler reads too, through another
+/// that is called so as well. A field of its name calls nothing.
+#[test]
+fn a_function_that_is_called_as_a_member_reads_what_is_around_it() {
+    const SHOP: &str = "type Shop = Shop { count: Int }";
+    const BUMP: &str = "fn bump(s: Shop) -> Int !{} { s.count + n }";
+    const TWICE: &str = "fn twice(s: Shop) -> Int !{} { s.bump * 2 }";
+    let view = |call: &str| {
+        let view = format!(
+            "{SHOP}\n\nview Counter() {{\n    signal n: Int = 3\n    signal sent: Int = 0\n    \
+             {BUMP}\n    {TWICE}\n    <p>{{sent}}<button type=\"button\" on:press={{() => {{\n        \
+             let s = Shop {{ count: 2 }}\n        sent = {call}\n    }}}}>x</button></p>\n}}"
+        );
+        pressed(&view, "", "<Counter /><Counter />").expect("it builds")
+    };
+    for call in ["bump(s)", "s.bump", "twice(s)", "s.twice"] {
+        let (run, markup) = view(call);
+        assert!(run.contains("context.get(\"n\")"), "{call}: {run}");
+        for n in ["n~1", "n~3"] {
+            let held = format!("&quot;n&quot;:&quot;{n}&quot;");
+            assert!(markup.contains(&held), "{call}: {markup}");
+        }
+    }
+    // A handler that reads the second `n`, beside one that reads the field or calls the function.
+    let beside = |shop: &str| {
+        let page = "signal n: Int = 1\n    fn bump(a: Int) -> Int !{} { a + n }\n    \
+                    signal n: Int = 5\n    signal sent: Int = 0";
+        let markup = format!(
+            "<button type=\"button\" on:press={{() => sent = n}} on:blur={{() => {{\n        \
+             let s = {shop}\n        sent = s.bump\n    }}}}>x</button>"
+        );
+        pressed("type Shop = Shop { bump: Int }", page, &markup)
+    };
+    assert!(beside("Shop { bump: 2 }").is_some());
+    assert!(beside("2").is_none());
+}
+
 /// A button says which declaration it calls, and the one that a local is called is none.
 #[test]
 fn a_button_that_calls_a_local_names_no_declaration() {

@@ -185,7 +185,8 @@ def main():
         print(said[-2000:])
         return 1
     if (what := noticed_by(programs, "none:0")) is not None:
-        print(f"FAIL: with no place answering wrongly, a test fails: {what}")
+        print(f"with no place answering wrongly, a test fails: {what}")
+        print("FAIL: the unmutated baseline is not green; no mutant can mean anything")
         mutation_baseline.explain()
         return 1
     print("baseline: with no place answering wrongly, every test passes", flush=True)

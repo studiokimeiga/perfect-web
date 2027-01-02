@@ -2866,7 +2866,7 @@ fn lower_element(
         };
         // Its body's own, those a function that the body declares reads for it among them.
         let hir = ctx.hirs[ctx.unit];
-        let own = crate::lexical::reached(hir, ctx.decl, ctx.lexical(), *handler);
+        let own = crate::lexical::reached(ctx.sigs, hir, ctx.decl, &ctx.types, *handler);
         let own = (own.into_iter()).filter_map(|(n, b)| Some((n, ctx.held.get(&b)?.clone())));
         // Those of a module.
         let of_a_module = body.walk_from(*handler).into_iter().filter_map(|e| {

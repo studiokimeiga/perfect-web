@@ -284,54 +284,65 @@ pub(crate) fn sees(hir: &Hir, id: DeclId, name: &str, (home, binder): (DeclId, B
 }
 
 /// **What the handler `e` of `home` reads there** (ADR-0486): each name, with what binds it, that
-/// its own code reads, or a function that is nested in `home` and that it calls. Where two are
-/// spelled alike, the one its own code reads.
+/// its own code reads, or a function that is nested in `home` and that it calls, as `f(v)` or as
+/// `v.f`. Where two are spelled alike, the one its own code reads. `types` are `home`'s.
 pub(crate) fn reached(
+    sigs: &crate::signatures::Signatures,
     hir: &Hir,
     home: DeclId,
-    lexical: &Lexical,
+    types: &crate::infer::Types<'_>,
     e: ExprId,
 ) -> BTreeMap<String, Binder> {
     let Some(body) = hir.decl(home).body.map(|b| hir.body(b)) else {
         return BTreeMap::new();
     };
+    let nested = nested_in(hir, home);
     let own = made_in(body, e);
     let mut out = BTreeMap::new();
     let mut called: Vec<String> = Vec::new();
     for x in body.walk_from(e) {
-        let Expr::Name(n) = body.expr(x) else {
-            continue;
-        };
-        match lexical.binder(x) {
-            None => called.push(n.clone()),
-            Some(b) if !own.contains(&b) => {
-                out.entry(n.clone()).or_insert(b);
+        match names(types, body, x) {
+            Some((n, Some(b))) if !own.contains(&b) => {
+                out.entry(n).or_insert(b);
             }
-            Some(_) => {}
+            Some((n, None)) => called.push(n),
+            _ => {}
         }
     }
-    let nested = nested_in(hir, home);
     let mut seen = BTreeSet::new();
     while let Some(name) = called.pop() {
         for d in nested.iter().filter(|d| hir.decl(**d).name == name) {
-            let read = Lexical::build_in(hir, *d).filter(|_| seen.insert(*d));
-            let Some((read, body)) = read.zip(hir.decl(*d).body) else {
+            let Some(body) = hir.decl(*d).body.filter(|_| seen.insert(*d)) else {
                 continue;
             };
-            for (x, e, _) in hir.body(body).exprs() {
-                let Expr::Name(n) = e else { continue };
-                match read.binder(x) {
-                    None => called.push(n.clone()),
-                    Some(b) => {
-                        if let Some(b) = bound_in(hir, home, *d, b) {
-                            out.entry(n.clone()).or_insert(b);
-                        }
+            let body = hir.body(body);
+            let types = crate::infer::Types::of_decl(sigs, hir, *d, body);
+            for (n, by) in body.exprs().filter_map(|(x, ..)| names(&types, body, x)) {
+                match by.map(|b| bound_in(hir, home, *d, b)) {
+                    Some(Some(b)) => {
+                        out.entry(n).or_insert(b);
                     }
+                    Some(None) => {}
+                    None => called.push(n),
                 }
             }
         }
     }
     out
+}
+
+/// What `x` names, with what binds it, or nothing where it is a declaration's: `f` of `f(v)`, and
+/// of `v.f`, which calls it, where `f` is no field.
+fn names(
+    types: &crate::infer::Types<'_>,
+    body: &Body,
+    x: ExprId,
+) -> Option<(String, Option<Binder>)> {
+    match body.expr(x) {
+        Expr::Name(n) => Some((n.clone(), types.lexical().binder(x))),
+        Expr::Field { name, .. } if types.runs_a_member(body, x) => Some((name.clone(), None)),
+        _ => None,
+    }
 }
 
 /// Every declaration nested in `id`, at any depth.

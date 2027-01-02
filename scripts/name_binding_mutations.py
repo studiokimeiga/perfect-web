@@ -422,6 +422,18 @@ MUTANTS = [
         "        (a_modules && the_pages).then(|| {",
         "        (false && a_modules && the_pages).then(|| {",
     ),
+    (
+        "what a function called as a member reads is not the handler's",
+        LEXICAL,
+        "        Expr::Field { name, .. } if types.runs_a_member(body, x) => Some((name.clone(), None)),\n",
+        "",
+    ),
+    (
+        "a field is taken for a call of the function that has its name",
+        LEXICAL,
+        "        Expr::Field { name, .. } if types.runs_a_member(body, x) => Some((name.clone(), None)),\n",
+        "        Expr::Field { name, .. } => Some((name.clone(), None)),\n",
+    ),
 ]
 
 CARGO = ["cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core", "--test"]
