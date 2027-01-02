@@ -9726,6 +9726,12 @@ pub(crate) struct Reads {
     /// type's, and those its body's value carries (ADR-0129's summary). A
     /// secret it only uses, as a key to fetch something public, is not one.
     answered: BTreeMap<crate::resolve::DefId, Label>,
+    /// **What each declaration answers that nobody gave it**: what its result
+    /// holds and it was not given, and so for what it reads. `for_store(store,
+    /// org)` answers of the `org` it is given, and `current_organization()` of the
+    /// reader's. One that reads who is asking may answer of either, if only with
+    /// a number.
+    ungiven: BTreeMap<crate::resolve::DefId, Label>,
     /// Each command. A call of one is a request, and what it reads is its own
     /// (ADR-0113, ADR-0118).
     commands: BTreeSet<crate::resolve::DefId>,
@@ -9755,6 +9761,17 @@ impl Reads {
                     // that states a user's value in a field was public here.
                     let whole = sig.result().map(|t| sigs.inside(t));
                     let whole = whole.unwrap_or_default().join(&sig.label);
+                    let given = given_label(sigs, sig);
+                    let of_it = given.as_ref().map(|g| g.label.clone()).unwrap_or_default();
+                    let mut row = decl.declared_effects.iter().flatten();
+                    let ungiven = if row.any(|e| e.path == "session.read") {
+                        whole.join(&of_it)
+                    } else {
+                        let others = whole.restrictions();
+                        let others = others.filter(|r| of_it.restrictions().all(|g| g != *r));
+                        others.fold(Label::public(), |l, r| l.join(&Label::of(r.clone())))
+                    };
+                    me.ungiven.insert(def, ungiven);
                     me.results.insert(def, whole);
                     // What a caller gives it is in what the caller reads or
                     // is given itself, so what a parameter's type says by its
@@ -9766,7 +9783,7 @@ impl Reads {
                     if !stated.is_public() {
                         me.returned.insert(def, stated);
                     }
-                    if let Some(given) = given_label(sigs, sig) {
+                    if let Some(given) = given {
                         me.given.insert(def, given);
                     }
                 }
@@ -9820,9 +9837,15 @@ impl Reads {
             for (def, read) in &reading {
                 let mut declared = me.declared(*def);
                 let mut returned = me.returned.get(def).cloned().unwrap_or_default();
+                let mut ungiven = me.ungiven.get(def).cloned().unwrap_or_default();
                 for r in read {
                     declared = declared.join(&me.declared(*r));
                     returned = returned.join(&me.through(*r));
+                    ungiven = ungiven.join(me.ungiven.get(r).unwrap_or(&Label::public()));
+                }
+                if me.ungiven.get(def) != Some(&ungiven) {
+                    me.ungiven.insert(*def, ungiven);
+                    changed = true;
                 }
                 if declared != me.declared(*def) {
                     me.declared.insert(*def, declared);
@@ -9914,11 +9937,12 @@ impl Reads {
         self.declared(def).join(&self.through(def)).join(&given)
     }
 
-    /// What `def` observes of anything but its own parameters and the type it
-    /// answers: its visibility, and what it reads through what it calls.
+    /// What `def` reads that it did not give: [`Reads::ungiven`], of each
+    /// declaration it reads.
     fn elsewhere(&self, def: crate::resolve::DefId) -> Label {
         let read = self.reading.get(&def).into_iter().flatten();
-        read.fold(self.declared(def), |l, r| l.join(&self.through(*r)))
+        let read = read.filter_map(|r| self.ungiven.get(r));
+        read.fold(Label::public(), |l, r| l.join(r))
     }
 
     /// **What a cache of `def` keeps** (ADR-0474): all that a query or a function
@@ -11131,16 +11155,14 @@ fn privacy_flow(
     // Each of the key's items, by name. A substring matched a parameter
     // called `username` as the user's partition until 2026-09-26 (ADR-0089).
     let items: Vec<&str> = key_text.split(',').map(str::trim).collect();
-    // An item names a partition, or a parameter whose declared type carries
-    // one: `key store, org` with `org: Organization<OrganizationId>` keys by
-    // the tenant as surely as `key store, organization` (ADR-0128).
-    let mut covered: Vec<String> = items.iter().map(|i| i.to_string()).collect();
-    // What it holds of anyone but what such an item gives it, and what that
-    // gives. A `t: Tenant` in the key is told apart there by all that is in
-    // it, and says nothing of whose value is read beside it: a buyer's price,
-    // `key supplier`, is served to the next buyer.
-    let mut elsewhere =
-        declaration_label(hir, declared_labels, inference, at, decl).join(&reads.elsewhere(def));
+    // An item names the reader's own partition, or a parameter, which tells apart
+    // what it gives: `key store, org` with `org: Organization<OrganizationId>` keys
+    // what is made of that `org`, as surely as `organization` does (ADR-0128). It
+    // says nothing of whose value is read beside it. With `key supplier`, a buyer's
+    // own price is served to the next buyer; until 2027-01-02 that was told of a
+    // `t: Tenant` with an organization in it, and not of an organization itself.
+    let covered: Vec<String> = items.iter().map(|i| i.to_string()).collect();
+    let mut elsewhere = reads.elsewhere(def);
     let mut keyed = Label::public();
     if let Some(sig) = sigs.by_def(def) {
         for (i, name) in sig.names.iter().enumerate() {
@@ -11150,10 +11172,6 @@ fn privacy_flow(
                 continue;
             }
             keyed = keyed.join(&held);
-            let ty = sig.params.get(i).and_then(Option::as_ref);
-            if let Some(ty) = ty.and_then(crate::resolved::TypeResolution::resolved) {
-                covered.extend(sigs.stated(ty).required_cache_partitions());
-            }
         }
     }
     let (elsewhere, keyed) = (

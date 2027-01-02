@@ -436,16 +436,28 @@ MUTANTS = [
         "    let held = ty.map(|ty| sigs.inside(ty));\n",
     ),
     (
-        "a tenant in the key covers whatever else is read",
+        "what is made of a tenant that a function is given may be anyone's",
         CHECK,
-        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
-        "                covered.extend(sigs.inside(ty).required_cache_partitions());\n",
+        "others.filter(|r| of_it.restrictions().all(|g| g != *r));\n",
+        "others.filter(|r| of_it.restrictions().all(|g| g != *r) || true);\n",
     ),
     (
-        "and one that an opaque type is made of",
+        "one that reads who is asking answers of what it is given alone",
         CHECK,
-        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
-        "                covered.extend(sigs.label(ty).required_cache_partitions());\n",
+        "                    let ungiven = if row.any(|e| e.path == \"session.read\") {\n",
+        "                    let ungiven = if row.any(|e| e.path == \"session.read\") && false {\n",
+    ),
+    (
+        "what it answers with a number is nobody's",
+        CHECK,
+        "                        whole.join(&of_it)\n",
+        "                        whole.clone()\n",
+    ),
+    (
+        "what a function reads to answer is not in what it answers",
+        CHECK,
+        "                    ungiven = ungiven.join(me.ungiven.get(r).unwrap_or(&Label::public()));\n",
+        "",
     ),
     (
         "what a tenant in the key gives is asked of the key again",
@@ -463,8 +475,8 @@ MUTANTS = [
     (
         "what is read beside the key is covered by it",
         CHECK,
-        ".join(&reads.elsewhere(def));\n",
-        ";\n",
+        "    let mut elsewhere = reads.elsewhere(def);\n",
+        "    let mut elsewhere = Label::public();\n",
     ),
     (
         "a caller reads what is in what it gives",

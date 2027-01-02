@@ -619,6 +619,7 @@ fn a_shared_key_covers_what_it_gives_and_nothing_else() {
     // who give it two tenants have two keys. And what is read beside it is
     // the reader's own tenant's, which a supplier in the key does not say.
     for ty in [
+        "Organization<OrganizationId>",
         "Tenant",
         "Tenancy",
         "Each",
@@ -657,6 +658,70 @@ fn a_shared_key_covers_what_it_gives_and_nothing_else() {
         ),
         (1, 0)
     );
+}
+
+/// `org` in a key tells apart what is made of that `org`. Whose value a function answers
+/// that was given none, or that reads who is asking, it does not say.
+#[test]
+fn an_organization_in_a_key_stands_for_itself_alone() {
+    let asked = |given: &str, key: &str, makes: &str| {
+        let src = format!(
+            "import context\nimport capability.{{ Organization, OrganizationId }}\n\
+             type Bill = Bill {{ to: Organization<OrganizationId>, n: Int }}\n\
+             fn bill(o: Organization<OrganizationId>) -> Bill !{{}}\n\
+             fn again(b: Bill) -> Bill !{{}}\n\
+             fn mine(o: Organization<OrganizationId>) -> Bill !{{ session.read }}\n\
+             fn someones() -> Bill !{{}}\n\
+             fn rate(o: Organization<OrganizationId>) -> Int !{{}}\n\
+             fn my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }}\n\
+             fn by_my_rate(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{\n\
+             \x20   my_rate(o) + 1\n}}\n\
+             fn of_it(o: Organization<OrganizationId>) -> Int !{{}} {{ bill(o).n }}\n\
+             fn of_mine(o: Organization<OrganizationId>) -> Int !{{ session.read }} {{\n\
+             \x20   let it = bill(o)\n    bill(context.current_organization()).n\n}}\n\
+             fn by(f: fn(Organization<OrganizationId>) -> Bill, o: Organization<OrganizationId>)\
+             \x20-> Int !{{}} {{ f(o).n }}\n\
+             query Q(x: {given}, n: Int) -> Int !{{ session.read }}\n    \
+             cache shared\n    key {key}\n{{ {makes} }}"
+        );
+        count(&src, "PW5004")
+    };
+    let org = "Organization<OrganizationId>";
+    for (given, makes, told) in [
+        (org, "bill(x).n", 0),
+        (org, "of_it(x)", 0),
+        (org, "again(bill(x)).n", 0),
+        (org, "by(bill, x)", 0),
+        (org, "rate(x)", 0),
+        ("Bill", "rate(x.to)", 0),
+        ("Bill", "again(x).n", 0),
+        ("Bill", "bill(x.to).n", 0),
+        (org, "bill(context.current_organization()).n", 1),
+        (org, "mine(x).n", 1),
+        (org, "of_mine(x)", 1),
+        (org, "by(mine, x)", 1),
+        (org, "someones().n", 1),
+        // Its answer is a number, which says nothing of whose it is.
+        (org, "my_rate(x)", 1),
+        (org, "by_my_rate(x)", 1),
+        ("Bill", "my_rate(x.to)", 1),
+        (
+            org,
+            "if x == context.current_organization() { 1 } else { 2 }",
+            1,
+        ),
+        ("Bill", "mine(x.to).n", 1),
+    ] {
+        assert_eq!(asked(given, "x", makes), told, "{given}: {makes}");
+        // Left out of the key, each is told; and the reader's own in it is enough
+        // beside it.
+        assert_eq!(asked(given, "n", makes), 1, "{given}: {makes}");
+        assert_eq!(
+            asked(given, "x, organization", makes),
+            0,
+            "{given}: {makes}"
+        );
+    }
 }
 
 #[test]

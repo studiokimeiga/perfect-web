@@ -26,7 +26,7 @@ MUTANTS = [
     (
         "a declaration's own parameters are not read",
         CHECK,
-        "                    if let Some(given) = given_label(sigs, sig) {\n",
+        "                    if let Some(given) = given {\n",
         "                    if let Some(given) = None::<Given> {\n",
     ),
     (
@@ -44,8 +44,8 @@ MUTANTS = [
     (
         "a key item naming a tenant parameter does not count",
         CHECK,
-        "                covered.extend(sigs.stated(ty).required_cache_partitions());\n",
-        "                let _ = ty;\n",
+        "            keyed = keyed.join(&held);\n",
+        "            elsewhere = elsewhere.join(&held);\n",
     ),
     (
         "PW5004 does not read what the declaration observes",
