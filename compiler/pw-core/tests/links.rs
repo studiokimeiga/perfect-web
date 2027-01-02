@@ -103,7 +103,7 @@ fn a_link_html_allows_in_the_body_is_written_where_it_is() {
         hir: lower_file(&src, &parse_tree(&src).green),
         src: src.clone(),
     }];
-    let b = pw_core::build::build(&units).expect("builds");
+    let b = pw_core::program::build(&units).expect("builds");
     let t = b
         .templates
         .iter()

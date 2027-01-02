@@ -37,11 +37,11 @@ fn library() -> Vec<(String, String)> {
 
 /// A page binding queries of each kind of case, `markup` its `<main>`.
 fn page(markup: &str) -> String {
-    let query = |name: &str, result: &str| {
+    let query = |name: &str, result: &str, body: &str| {
         format!(
             "public query {name}(id: String) -> {result}\n    freshness     30.seconds\n    \
              consistency   snapshot\n    cache         shared\n    key           id\n    \
-             timeout       2.seconds\n{{\n    todo\n}}\n\n"
+             timeout       2.seconds\n{{\n    {body}\n}}\n\n"
         )
     };
     format!(
@@ -63,13 +63,21 @@ fn page(markup: &str) -> String {
          let order = query OrderOf(id)\n    let menu = query Menu(id)\n    \
          let fees = query Fees(id)\n\n    \
          view {{\n        <main>\n            {markup}\n        </main>\n    }}\n}}\n",
-        query("Total", "Money"),
-        query("Charged", "Option<Money>"),
-        query("Outcome", "Settlement"),
-        query("PriceOf", "Price"),
-        query("OrderOf", "Order"),
-        query("Menu", "List<Item>"),
-        query("Fees", "List<Money>"),
+        query("Total", "Money", "Money { minor_units: 500 }"),
+        query(
+            "Charged",
+            "Option<Money>",
+            "Some(Money { minor_units: 500 })"
+        ),
+        query(
+            "Outcome",
+            "Settlement",
+            "Settlement { outcome: Ok(Money { minor_units: 500 }) }",
+        ),
+        query("PriceOf", "Price", "Fixed(Money { minor_units: 500 })"),
+        query("OrderOf", "Order", "Order { id: id, discount: None }"),
+        query("Menu", "List<Item>", "[]"),
+        query("Fees", "List<Money>", "[]"),
     )
 }
 
@@ -81,8 +89,17 @@ fn sources(markup: &str) -> Vec<(String, String)> {
 
 /// The page's plan, or why the build refused it.
 fn plan(markup: &str) -> Result<PageValues, String> {
-    let page = whole(markup).pages.into_iter().find(|p| p.page == "t.P~ui");
-    page.expect("a page").plan
+    let build = whole(markup);
+    let refusals = build.refusals();
+    let page = build.pages.into_iter().find(|p| p.page == "t.P~ui");
+    let plan = page.expect("a page").plan;
+    // The program builds but for what the plan refuses, and that alone.
+    assert_eq!(
+        refusals.len(),
+        usize::from(plan.is_err()),
+        "{markup}: {refusals:#?}"
+    );
+    plan
 }
 
 /// The program built. The page checks clean in every case here: whether a
@@ -437,6 +454,7 @@ fn an_arms_member_read_in_a_speculated_region_is_refused_by_name() {
         "{#if cart.lines}{#match cart.first_line}{:Some(first)}<p id=\"t\">{first.name}</p>\
          {:None}<p>none</p>{/match}{/if}",
     );
+    assert_eq!(control.refusals(), Vec::<String>::new());
     assert!(
         matches!(
             cart_speculation(&control).module,

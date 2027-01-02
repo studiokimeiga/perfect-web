@@ -125,7 +125,7 @@ fn capture_codes(sources: &[&str]) -> Vec<&'static str> {
     pw_core::resume::check(
         hirs.last().unwrap(),
         &sigs,
-        &std::collections::BTreeMap::new(),
+        &pw_core::labels::Summaries::default(),
         &facts,
         &pw_core::resume::captured_params(&refs, &sigs),
         refs.len() - 1,

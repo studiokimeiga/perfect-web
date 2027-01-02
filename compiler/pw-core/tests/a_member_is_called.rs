@@ -56,11 +56,11 @@ fn beside(src: &str) -> Vec<(String, String)> {
     sources
 }
 
-/// What `pw check` tells of a program, the backend's refusals among it.
+/// What `pw check` tells of a program, the backend's refusals among it: one that
+/// names no declaration is told of the program's first file.
 fn told(src: &str) -> Vec<String> {
     let all = check_program_sources(&beside(src)).into_iter();
-    all.filter(|(name, _)| name == "t.pw")
-        .flat_map(|(_, found)| found)
+    all.flat_map(|(_, found)| found)
         .map(|d| format!("{} {}", d.code, d.message))
         .collect()
 }

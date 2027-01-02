@@ -490,7 +490,7 @@ pub fn page_scope(decl: &Decl) -> &'static str {
         Some(Restriction::User(_)) => "user:",
         Some(Restriction::Organization(_)) => "organization:",
         // A page is no device's and holds no capability's secret.
-        Some(Restriction::Device | Restriction::Secret(_)) => "private:",
+        Some(Restriction::Device | Restriction::Secret(_) | Restriction::Argument(_)) => "private:",
     }
 }
 
@@ -555,7 +555,7 @@ fn written_by_its_device(label: crate::privacy::Label) -> crate::privacy::Label 
 pub fn check(
     hir: &Hir,
     sigs: &Signatures,
-    summaries: &std::collections::BTreeMap<crate::resolve::DefId, crate::privacy::Label>,
+    summaries: &crate::labels::Summaries,
     facts: &crate::boundary::TypeFacts,
     // Which parameters each view's handlers capture, and which file this is
     // (ADR-0136).
@@ -1038,6 +1038,7 @@ fn private_value(decl: &Decl, name: &str, r: &Restriction, span: Span, at: &Span
         Restriction::Organization(o) => format!("Organization<{o}>"),
         Restriction::Secret(c) => format!("Secret<{c}>"),
         Restriction::Device => "Device".to_string(),
+        Restriction::Argument(_) => r.to_string(),
     };
     Diagnostic {
         code: codes::PRIVATE_IN_RESUME_MANIFEST.id,

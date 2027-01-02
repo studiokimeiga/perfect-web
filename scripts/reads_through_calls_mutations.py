@@ -76,8 +76,8 @@ MUTANTS = [
     (
         "a tag names whatever has its name first",
         SIGNALS,
-        "                        sigs.workspace().resolve_in(unit, Namespace::Ui, tag)\n",
-        "                        { let _ = Namespace::Ui; sigs.workspace().resolve(unit, tag) }\n",
+        "    match sigs.workspace().resolve_in(unit, Namespace::Ui, tag) {\n",
+        "    match { let _ = Namespace::Ui; sigs.workspace().resolve(unit, tag) } {\n",
     ),
     (
         "and what a view renders at its top",

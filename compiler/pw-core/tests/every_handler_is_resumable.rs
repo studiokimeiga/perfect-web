@@ -110,7 +110,7 @@ fn a_handler_written_as_a_lambda_has_code() {
     let src =
         page("            <button type=\"button\" on:press={() => count = count + 1}>Add</button>");
     assert_eq!(reported(&src), Vec::<String>::new());
-    let b = pw_core::build::build(&units(&src)).expect("builds");
+    let b = pw_core::program::build(&units(&src)).expect("builds");
     let events = events(&b);
     assert_eq!(events.len(), 1);
     assert!(!events[0].0.is_empty(), "the handler has an identity");
@@ -139,8 +139,8 @@ fn a_handler_captures_what_it_reads_of_the_page() {
     for src in [&inferred, &listed] {
         assert_eq!(reported(src), Vec::<String>::new(), "{src}");
     }
-    let a = events(&pw_core::build::build(&units(&inferred)).expect("builds"));
-    let b = events(&pw_core::build::build(&units(&listed)).expect("builds"));
+    let a = events(&pw_core::program::build(&units(&inferred)).expect("builds"));
+    let b = events(&pw_core::program::build(&units(&listed)).expect("builds"));
     assert_eq!(a[0].1, ["item.id"], "inferred");
     assert_eq!(a[0].1, b[0].1, "the same as the listed form");
 
@@ -151,7 +151,7 @@ fn a_handler_captures_what_it_reads_of_the_page() {
          \x20           {/each}{/each}",
     );
     assert_eq!(reported(&whole), Vec::<String>::new(), "{whole}");
-    let found = events(&pw_core::build::build(&units(&whole)).expect("builds"));
+    let found = events(&pw_core::program::build(&units(&whole)).expect("builds"));
     assert_eq!(found[0].1, ["item"]);
 
     // A parameter of the page, whole.
@@ -159,7 +159,7 @@ fn a_handler_captures_what_it_reads_of_the_page() {
         page("            <button type=\"button\" on:press={() => count = limit}>Mine</button>")
             .replace("page P(id: StoreId)", "page P(id: StoreId, limit: Int)");
     assert_eq!(reported(&param), Vec::<String>::new());
-    let found = events(&pw_core::build::build(&units(&param)).expect("builds"));
+    let found = events(&pw_core::program::build(&units(&param)).expect("builds"));
     assert_eq!(found[0].1, ["limit"]);
 
     // Control: what the handler binds itself is its own.
@@ -167,13 +167,13 @@ fn a_handler_captures_what_it_reads_of_the_page() {
         "            <button type=\"button\" on:press={() => {\n                \
          let step = 2\n                count = count + step\n            }}>Add</button>",
     );
-    let found = events(&pw_core::build::build(&units(&own)).expect("builds"));
+    let found = events(&pw_core::program::build(&units(&own)).expect("builds"));
     assert_eq!(found[0].1, Vec::<String>::new(), "its own binding");
 
     // Control: a signal is the browser's, and is not carried.
     let signal =
         page("            <button type=\"button\" on:press={() => count = count + 1}>Add</button>");
-    let found = events(&pw_core::build::build(&units(&signal)).expect("builds"));
+    let found = events(&pw_core::program::build(&units(&signal)).expect("builds"));
     assert_eq!(found[0].1, Vec::<String>::new());
 }
 
@@ -224,7 +224,7 @@ fn an_event_part_with_no_code_is_refused_at_build() {
     // away.
     let src =
         page("            <button type=\"button\" on:press={() => count = count + 1}>Add</button>");
-    let mut b = pw_core::build::build(&units(&src)).expect("builds");
+    let mut b = pw_core::program::build(&units(&src)).expect("builds");
     assert!(b.refusals().is_empty(), "{:?}", b.refusals());
     let mut blanked = 0;
     for t in b.templates.iter_mut().filter(|t| t.path == "t.P~ui") {

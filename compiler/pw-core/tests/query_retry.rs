@@ -78,7 +78,7 @@ page P(id: String) {{
             src,
         })
         .collect();
-    let plan = pw_core::build::build(&units)
+    let plan = pw_core::program::build(&units)
         .expect("builds")
         .pages
         .into_iter()

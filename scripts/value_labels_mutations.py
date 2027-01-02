@@ -40,14 +40,14 @@ MUTANTS = [
     (
         "a call is read by its signature alone",
         LABELS,
-        "            .and_then(|s| s.get(&def))\n",
+        "            .and_then(|s| s.made.get(&def))\n",
         "            .and_then(|_| None::<&Label>)\n",
     ),
     (
         "the summary pass stops after one step",
         CHECK,
-        "        if next == out {\n            return out;\n        }\n",
-        "        if next == out || true {\n            return next;\n        }\n",
+        "        if next != out {\n            out = next;\n            continue;\n        }\n",
+        "        if next != out {\n            out = next;\n        }\n",
     ),
     (
         "an `if`'s value does not carry its condition",
@@ -70,14 +70,14 @@ MUTANTS = [
     (
         "a `?` that may fail tells nothing",
         LABELS,
-        "                    for t in tried(body, *s) {\n",
-        "                    for t in tried(body, *s).into_iter().filter(|_| false) {\n",
+        "                left = deeper(&left, &self.label(body, *value), *value);\n",
+        "",
     ),
     (
         "a lambda is not told what drives it",
         LABELS,
-        "                    self.under(body, a.value, &inner, out);\n",
-        "                    self.under(body, a.value, pc, out);\n",
+        "                    self.under(body, lambda, &inner, out);\n",
+        "                    self.under(body, lambda, pc, out);\n",
     ),
     (
         "an assignment does not label its binding",

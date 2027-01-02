@@ -62,7 +62,7 @@ fn units(source: &str) -> Vec<Unit> {
 #[test]
 fn counts_are_compiled_reads_of_the_same_owned_and_shared_selectors() {
     let program = units(OWNED);
-    let build = pw_core::build::build(&program);
+    let build = pw_core::program::build(&program);
     assert!(build.is_ok(), "counts build: {:?}", build.as_ref().err());
     let tables = serde_json::to_value(build.unwrap().tables).unwrap();
     let functions = tables["tables"][0]["functions"].as_array().unwrap();
@@ -97,7 +97,7 @@ fn counts_are_compiled_reads_of_the_same_owned_and_shared_selectors() {
 #[test]
 fn an_owned_count_does_not_accept_a_plain_user_id() {
     let source = OWNED.replace("fn mine(reader: User<UserId>)", "fn mine(reader: UserId)");
-    let build = pw_core::build::build(&units(&source));
+    let build = pw_core::program::build(&units(&source));
     let why = build.err();
     assert!(
         why.as_ref()
@@ -172,7 +172,7 @@ source CountData
             "every count scalar/set alias is refused: {found:#?}"
         );
         let valid = source.replace("a_many", "a_total");
-        let built = pw_core::build::build(&units(&valid));
+        let built = pw_core::program::build(&units(&valid));
         assert!(built.is_ok(), "renamed selector builds: {:?}", built.err());
         let functions = &built.unwrap().tables.tables[0].functions;
         for name in [

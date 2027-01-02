@@ -69,8 +69,8 @@ MUTANTS = [
         "a read of a value the device keeps carries no label",
         "core",
         SIGNATURES,
-        "                Some(Label::device())\n",
-        "                None\n",
+        "        self.device.contains(&signal).then(Label::device)\n",
+        "        self.device.contains(&signal).then(Label::device).filter(|_| false)\n",
     ),
     (
         "a command's argument is not asked",
@@ -83,8 +83,8 @@ MUTANTS = [
         "a command call a device value decides is let through",
         "core",
         CHECKER,
-        "                        && label.restrictions().any(|r| *r == Restriction::Device)\n",
-        "                        && label.restrictions().any(|r| *r == Restriction::Device && false)\n",
+        "        if label.restrictions().all(|r| *r != Restriction::Device) {\n",
+        "        if label.restrictions().all(|r| *r != Restriction::Device || true) {\n",
     ),
     (
         "a query's key is not asked",
