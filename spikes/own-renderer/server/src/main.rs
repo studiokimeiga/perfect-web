@@ -832,7 +832,7 @@ impl Shown {
 fn value_weight(value: &Value) -> usize {
     let within = match value {
         Value::Text(text) => text.len(),
-        Value::Bool(_) | Value::Int(_) => 0,
+        Value::Bool(_) | Value::Int(_) | Value::Float(_) => 0,
         Value::List(items) => items.iter().map(value_weight).sum(),
         Value::Record(fields) => (fields.iter())
             .map(|(name, value)| 24 + name.len() + value_weight(value))
