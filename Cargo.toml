@@ -101,7 +101,7 @@ postgres = "=0.19.14"
 # (ADR-0397, amended 2026-12-27; `hosts.rs`, `Tail::heard_now`).
 # tokio 1.53.3 for RUSTSEC-2026-0386 (`AsyncFd`, which nothing here calls):
 # on crates.io 2027-01-01, not yanked, MIT, rust-version 1.71.
-tokio-postgres = "=0.7.18"
+tokio-postgres = "=0.7.19"
 tokio = { version = "=1.53.3", default-features = false, features = ["rt", "time"] }
 # The identity track's development provider (track `identity`, ADR-0258):
 # argon2 0.6.0 (RustCrypto, 2026-08-27), the newest on crates.io and not
@@ -118,11 +118,11 @@ argon2 = "=0.6.0"
 # ids, states, nonces and codes; base64 0.22.1, base64url without padding
 # (RFC 4648 §5), `engine::general_purpose::URL_SAFE_NO_PAD`.
 base64 = "=0.22.1"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 # The uploads track (ADR-0260) takes sha2 0.11.0 too, for a blob's key: the
 # SHA-256 of its bytes (`Sha256::digest`, checked in the crate's README and
 # source).
-sha2 = "=0.11.0"
+sha2 = "=0.11.3"
 
 [profile.release]
 lto = "thin"
