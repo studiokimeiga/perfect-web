@@ -35,7 +35,11 @@ type. A shared cache could hold what `subscription Mine(n)` read of a session.
    payments secret wherever it goes, under every rule that asks.
 2. **What is in a value is asked where all of it is given away**
    (`Signatures::inside`): its fields, its cases' payloads, what those are made
-   of and what they are applied to, at any depth. Its label stays what the value
+   of and what they are applied to, at any depth. Each is read under what its type
+   is applied to: a `Scoped<SessionId>` whose field is a `Session<S>` has a
+   `Session<SessionId>` in it, which the page of a session may leave its handlers.
+   A type made of itself at another type has no end of those. What is in it is found
+   all the same, and then it may not be said whose. Its label stays what the value
    is, so `c.name`, `List.length(xs)` and `note(c)` are as they were. A function
    in a record tells nothing: writing it does not call it. Nor does a `T` that no
    part of a record or a case is: a `type Ref<T> = Ref { id: String }` is its
@@ -89,7 +93,7 @@ PW5006 says which type was given whole and where in it the private value is:
 - `compiler/pw-core/tests/a_value_given_whole.rs` and
   `subscribe_reads_what_it_names.rs`: each program that is told something has
   beside it one as near as can be that is told nothing.
-- `scripts/a_value_given_whole_mutations.py`: 88 mutants.
+- `scripts/a_value_given_whole_mutations.py`: 91 mutants.
   `just e14-a-value-given-whole` records both.
 - `pw check` says the same of 527 of the repository's 529 programs. The other
   two are R-028 and its old text, which subscribe to an `OrderTracking` that
