@@ -3,7 +3,9 @@
 Status: accepted under the owner's delegation of 2026-10-02. Date: 2026-10-02.
 Milestone: E14 (T12); charter §7.8, §14 M5, §15.2. Settles the cache half of
 the ruling ADR-0085 left open; the value half is listed under "Found while
-building" below.
+building" below. Its fourth decision is amended by
+[An organization in a key stands for itself alone](ADR-XXXX-an-organization-in-a-key-stands-for-itself-alone.md):
+an `org` in the key covers what it gives, and no more.
 
 ## Context
 

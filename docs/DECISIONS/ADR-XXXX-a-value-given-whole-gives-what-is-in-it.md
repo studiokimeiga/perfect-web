@@ -67,8 +67,8 @@ type. A shared cache could hold what `subscription Mine(n)` read of a session.
    else.** Two readers who give `key t` two tenants have two keys, so what `t:
    Tenant` holds is told apart. Whose value is read beside it is not: with `key
    supplier`, a buyer's own price is served to the next buyer, and the key has to
-   say `organization`. An `org: Organization<OrganizationId>` in the key still
-   stands for that, as ADR-0128 has it.
+   say `organization`. An `org: Organization<OrganizationId>` in the key is one
+   more such parameter ("An organization in a key stands for itself alone").
 7. **A resume manifest holds what a handler reads** of what it captures
    (`resume::capture_paths`), so PW5007 asks what that is and what is in it:
    `c.name` is left for the browser, and `c` is not, nor `c.who`, where `who` is a
@@ -93,7 +93,7 @@ PW5006 says which type was given whole and where in it the private value is:
 - `compiler/pw-core/tests/a_value_given_whole.rs` and
   `subscribe_reads_what_it_names.rs`: each program that is told something has
   beside it one as near as can be that is told nothing.
-- `scripts/a_value_given_whole_mutations.py`: 91 mutants.
+- `scripts/a_value_given_whole_mutations.py`: 103 mutants.
   `just e14-a-value-given-whole` records both.
 - `pw check` says the same of 527 of the repository's 529 programs. The other
   two are R-028 and its old text, which subscribe to an `OrderTracking` that
@@ -111,9 +111,6 @@ PW5006 says which type was given whole and where in it the private value is:
   to a cache, and is not to a log, as before.
 - **What a `host` function's answer tells** of what is in the values it is given.
   `List.length(xs)` tells nothing of it, and nothing here says which do.
-- **Whose tenant a key names.** `key org` of an `Organization<OrganizationId>`
-  stands for any tenant's value, the reader's own among them, as before
-  (ADR-0128). Only the same of a record that holds one is asked here.
 - **What a function that is stored or answered gives away**, beyond what the
   change under this one follows through a function value.
 
@@ -131,10 +128,9 @@ PW5006 says which type was given whole and where in it the private value is:
 - **A shared query is judged by everything it reads**, as before (ADR-0118), and
   that now has what is in a record. One that answers the titles of a `List<Post>`
   is refused where a `Post` has its `author: User<UserId>`, though no title is
-  anyone's. Read the titles with a query that answers only those. And one that
-  reads an `Invoice` with its tenant in it needs `organization` in its key, though
-  the tenant it was asked for is there. So does one that is given a tenant's
-  record its key leaves out, though it never uses it.
+  anyone's. Read the titles with a query that answers only those. And one that is
+  given a tenant's record its key leaves out needs `organization` in its key,
+  though it never uses it.
 - **So is a shared page.** One that reads a `Row` with a secret in it, and shows
   only the row's name, is refused (PW5001), though the query's own cache is
   private. Have the page read a query that answers only the name.
