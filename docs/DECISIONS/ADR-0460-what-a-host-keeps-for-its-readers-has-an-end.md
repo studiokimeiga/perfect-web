@@ -422,4 +422,5 @@ ADR-0446 left a bound for each address to the proxy, and the proxy had none.
 - That nginx holds to it, and that a copy is put back by `pleris`, `deploy/try-machine.sh`
   tries on a machine of GitHub's, with a page's files
   asked for by two hundred at once, two hundred requests whose bodies do not come, and four
-  hundred presses that are given up on while their table is held: not run yet.
+  hundred presses that are given up on while their table is held: run, 2027-01-02. The host
+  held 256 of the four hundred, as many as it may, and each ended in its turn.
