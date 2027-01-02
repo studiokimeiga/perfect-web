@@ -14,6 +14,7 @@ on demand: `python3 scripts/evidence_present.py`.
 
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ RECIPE = re.compile(
 )
 # Where a recipe's body writes its evidence.
 WRITES = re.compile(r">\s*(docs/evidence/[^\s;\"']+\.txt)")
+PUBLISHES = re.compile(r'\b(?:mv|cp)\s+(?:"[^"\n]+"|[^\s]+)\s+(docs/evidence/[^\s;"\']+\.txt)')
 
 
 def recipes(root=ROOT):
@@ -35,7 +37,8 @@ def recipes(root=ROOT):
         if not f.exists():
             continue
         for m in RECIPE.finditer(f.read_text()):
-            for path in sorted(set(WRITES.findall(m.group(2)))):
+            body = m.group(2)
+            for path in sorted(set(WRITES.findall(body) + PUBLISHES.findall(body))):
                 yield f.name, m.group(1), path
 
 
@@ -51,6 +54,26 @@ def recorded(root, path):
 def missing(root=ROOT):
     """Each recipe whose evidence file is not in the tree."""
     return [(f, name, path) for f, name, path in recipes(root) if not recorded(root, path)]
+
+
+def missing_from_head(root=ROOT):
+    """A local run or a staged file cannot supply a fresh checkout."""
+    listing = subprocess.check_output(
+        ["git", "ls-tree", "-r", "-z", "HEAD", "--", "docs/evidence"], cwd=root
+    )
+    files = set()
+    for entry in listing.split(b"\0"):
+        if entry.startswith(b"100"):
+            files.add(entry.split(b"\t", 1)[1].decode())
+    return [
+        (f, name, path) for f, name, path in recipes(root)
+        if path not in files and not (
+            "{{" in path and any(
+                pathlib.PurePath(file).match(re.sub(r"\{\{[^}]*\}\}", "*", path))
+                for file in files
+            )
+        )
+    ]
 
 
 def main():

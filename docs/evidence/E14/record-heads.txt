@@ -1,0 +1,109 @@
+ADR-0467 - a record is opened by its type's name
+
+produced by: just e14-record-heads
+commit: 7cbb0a910518f726410705a5165300b7b3ebc7f4
+ci: https://github.com/studiokimeiga/perfect-web/actions/runs/53011678526 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
+
+== records, names alone and capitals (compiler/pw-core/tests)
+
+     Running tests/case_names.rs (target/debug/deps/case_names-644157b02af89ada)
+test a_case_written_twice_in_one_pattern_binds_nothing ... ok
+test a_template_arms_field_that_is_a_case_is_no_arm ... ok
+test a_case_named_in_lowercase_is_refused_where_it_is_declared ... ok
+test a_misspelt_case_is_a_case_its_type_lacks_not_a_binding ... ok
+test another_types_case_is_refused_against_this_one ... ok
+test true_and_false_are_bools_cases_in_a_pattern ... ok
+test a_type_named_in_lowercase_is_refused_where_it_is_declared ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+     Running tests/fields_alone.rs (target/debug/deps/fields_alone-fbb875ac31dd2671)
+test a_field_alone_that_names_nothing_is_told ... ok
+test a_resource_given_alone_is_the_resource ... ok
+test a_users_id_given_alone_is_the_users ... ok
+test a_secret_given_alone_is_a_secret ... ok
+test a_page_builds_a_record_of_a_field_alone ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.94s
+     Running tests/names_alone.rs (target/debug/deps/names_alone-c7f29ee61cc182c8)
+test a_predicate_is_a_value ... ok
+test a_type_a_press_calls_is_told_once ... ok
+test another_modules_type_is_no_value ... ok
+test a_page_that_shows_a_type_is_told_once ... ok
+test what_markup_or_a_command_names_is_no_value ... ok
+test what_is_said_to_write_is_right ... ok
+test a_type_is_no_value ... ok
+test what_names_a_value_is_one ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+     Running tests/record_heads.rs (target/debug/deps/record_heads-3647a365cc558ec4)
+test a_comma_left_out_is_told_as_that ... ok
+test a_block_after_a_capital_is_no_records ... ok
+test a_record_is_taken_apart_by_no_pattern ... ok
+test a_field_alone_is_the_value_of_its_name ... ok
+test a_case_is_built_by_no_record ... ok
+test a_type_whose_import_failed_is_told_by_its_import ... ok
+test a_type_a_module_does_not_declare_is_told ... ok
+test a_records_type_is_one_that_is_declared ... ok
+test braces_on_the_next_line_open_the_record ... ok
+test what_is_no_field_is_told_once ... ok
+test an_empty_body_is_a_body ... ok
+test a_head_holds_a_record_in_parentheses ... ok
+test a_type_with_no_fields_is_built_by_no_record ... ok
+test what_stands_before_braces_is_checked ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+
+== mutation controls (scripts/record_head_mutations.py)
+
+baseline: 34 passed, 0 failed
+any name before a `{` opens a record: KILLED (3 of 34 tests fail)
+a page's own braces are a record's: KILLED (1 of 34 tests fail)
+a later line's braces are a record's: KILLED (1 of 34 tests fail)
+a later line's braces are never a record's: KILLED (1 of 34 tests fail)
+a type's path opens no record: KILLED (3 of 34 tests fail)
+a call of a type's name is a record's head: KILLED (1 of 34 tests fail)
+a head's braces are a record's: KILLED (3 of 34 tests fail)
+a body that labels a property is a record: KILLED (1 of 34 tests fail)
+a record in a head is not read as one: KILLED (1 of 34 tests fail)
+a record of one field alone in a head is not read as one: KILLED (1 of 34 tests fail)
+a head's record is one only before the body: KILLED (1 of 34 tests fail)
+a head's record is not one before an operator on the next line: KILLED (1 of 34 tests fail)
+a head's record is not one before `|`: KILLED (1 of 34 tests fail)
+a head's record is not one before `|>`: KILLED (1 of 34 tests fail)
+a `let` with no name is one when a block follows: KILLED (1 of 34 tests fail)
+a block on the line after a body makes a record of it: KILLED (1 of 34 tests fail)
+a record in a head is not told: KILLED (1 of 34 tests fail)
+any braces with a body after them are a record's: KILLED (1 of 34 tests fail)
+a head's parentheses are the head: KILLED (1 of 34 tests fail)
+a call's arguments in a head are the head: KILLED (1 of 34 tests fail)
+a list in a head is the head: KILLED (1 of 34 tests fail)
+a block in a head is the head: KILLED (1 of 34 tests fail)
+an arm in a head is the head: KILLED (1 of 34 tests fail)
+a record in a record in a head is told too: KILLED (1 of 34 tests fail)
+a missing comma is not told as that: KILLED (1 of 34 tests fail)
+a `;` between two fields is not told as that: KILLED (1 of 34 tests fail)
+a refused field's record is read on as a block: KILLED (2 of 34 tests fail)
+a missing value takes the `}` after it: KILLED (1 of 34 tests fail)
+a record's pattern is read on as arms: KILLED (1 of 34 tests fail)
+a `let` takes a record apart: KILLED (1 of 34 tests fail)
+a lambda takes a record apart: KILLED (1 of 34 tests fail)
+a field given alone has no value: KILLED (9 of 34 tests fail)
+a type's path keeps the space in it: KILLED (1 of 34 tests fail)
+a type nothing declares is not told: KILLED (2 of 34 tests fail)
+a type whose import failed is told twice: KILLED (1 of 34 tests fail)
+one of the language's own types is told as undeclared: KILLED (1 of 34 tests fail)
+a type with no fields is not told: KILLED (1 of 34 tests fail)
+a case is told as an undeclared type: KILLED (2 of 34 tests fail)
+a module that is there answers for a type it does not declare: KILLED (1 of 34 tests fail)
+a type of this file is a value: KILLED (3 of 34 tests fail)
+a type of another module is a value: KILLED (1 of 34 tests fail)
+a predicate is no value: KILLED (1 of 34 tests fail)
+a case read by its type's name is refused: KILLED (2 of 34 tests fail)
+a sum type alone is a value: KILLED (2 of 34 tests fail)
+a member of any type is a case: KILLED (2 of 34 tests fail)
+the language's own type is bound by nothing: KILLED (1 of 34 tests fail)
+a case that holds something is written alone: KILLED (1 of 34 tests fail)
+an opaque type is built of nothing: KILLED (1 of 34 tests fail)
+a type a page shows, and a page a press calls, are told twice: KILLED (2 of 34 tests fail)
+a page a press calls is told twice: KILLED (1 of 34 tests fail)
+a type named in lowercase is accepted: KILLED (1 of 34 tests fail)
+a name is told to be written with its underscore: KILLED (1 of 34 tests fail)
+52 of 52 mutants killed
+memory bound: no process was stopped

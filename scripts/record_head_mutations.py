@@ -26,10 +26,8 @@ Run from the repository root; `just e14-record-heads` records the output. The
 source is restored after every mutant, whatever happens.
 """
 
-import os
 import pathlib
 import re
-import signal
 import subprocess
 import sys
 
@@ -374,51 +372,98 @@ MUTANTS = [
 ]
 
 CARGO = [
-    "cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core",
+    "cargo", "test", "--color=never", "--locked", "--no-fail-fast", "-p", "pw-core",
     "--test", "record_heads", "--test", "names_alone", "--test", "case_names",
-    "--test", "fields_alone",
+    "--test", "fields_alone", "--", "--format=pretty",
 ]
 
-# How long one command may run. Past the bound it is killed with everything
-# it started, and the run counts as failing.
-BOUND = 900
+TARGETS = {CARGO[i + 1] for i, arg in enumerate(CARGO) if arg == "--test"}
 
 
-def bounded(cmd, **kw):
-    """(output, returncode), or (output, None) when it ran past the bound."""
-    p = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, **kw)
+def inventory(status, output):
+    """Require every target, every named test and a consistent native exit."""
+    import cargo_test_results
+
+    result = cargo_test_results.parse(status, output)
+    if not result.valid:
+        return None
+    sections = re.split(r"^ +Running tests/(\w+)\.rs .*\n", output, flags=re.M)
+    if sorted(sections[1::2]) != sorted(TARGETS):
+        return None
+    names = []
+    for target, section in zip(sections[1::2], sections[2::2]):
+        summaries = re.findall(
+            r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; "
+            r"0 ignored; 0 measured; 0 filtered out;", section, re.M
+        )
+        tests = re.findall(r"^test (\S+) \.\.\. (ok|FAILED)$", section, re.M)
+        passed = sum(verdict == "ok" for _, verdict in tests)
+        if not tests or summaries != [(str(passed), str(len(tests) - passed))]:
+            return None
+        names.extend((target, name) for name, _ in tests)
+    if len(names) != result.passed + result.failed or len(set(names)) != len(names):
+        return None
+    return sorted(names), result.failed
+
+
+def valid_report(report):
+    """Check the complete report, including diagnostics emitted on exit."""
+    import ci_summary
+    import evidence_counts
+
+    if ci_summary.memory_failures(report) or "produced by: just e14-record-heads\n" not in report:
+        return False
+    baseline, _, controls = report.partition("== mutation controls")
+    result = inventory(0, baseline)
+    if not result:
+        return False
+    count = len(result[0])
+    if f"baseline: {count} passed, 0 failed\n" not in controls:
+        return False
+    blocks = evidence_counts.blocks(controls)
+    if len(blocks) != 1:
+        return False
+    _, killed, total, verdicts = blocks[0]
+    if not total or killed != total or evidence_counts.disagree(MUTANTS, killed, total, verdicts):
+        return False
+    for _, _, verdict in verdicts:
+        match = re.fullmatch(rf"KILLED \((\d+) of {count} tests fail\)", verdict)
+        if not match or not 1 <= int(match[1]) <= count:
+            return False
+    return True
+
+
+def cargo_tests(baseline=False):
+    import producer_process
+
     try:
-        out, _ = p.communicate(timeout=BOUND)
-        return out, p.returncode
+        child = producer_process.run(CARGO, cwd=ROOT, timeout=900)
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        out, _ = p.communicate()
-        return out, None
-
-
-def cargo_tests():
-    """(built, passed, failed) over the tests."""
-    out, code = bounded(CARGO, cwd=ROOT)
-    if code is None:
-        return True, 0, 1
-    found = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
-    if not found:
-        return False, 0, 0
-    return True, sum(int(p) for p, _ in found), sum(int(f) for _, f in found)
+        print("FAIL: Cargo timed out")
+        return None
+    result = inventory(child.returncode, child.stdout)
+    if result is None or (baseline and result[1]):
+        print(child.stdout)
+    elif baseline:
+        for line in child.stdout.splitlines():
+            if line.startswith("test ") or line.lstrip().startswith("Running tests/"):
+                print(line)
+    return result
 
 
 def main():
-    import mutation_baseline  # keeps what each command says, for a red baseline
-    # Stopped from outside, the source is still restored: SIGTERM raises
-    # here, and the `finally` below runs.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    built, passed, failed = cargo_tests()
-    print(f"baseline: {passed} passed, {failed} failed", flush=True)
-    if not built or failed or not passed:
+    import mutation_baseline  # capture diagnostics from the first Cargo run
+    import mutation_source
+
+    watch = mutation_baseline.mutation_bound.start()
+    baseline = cargo_tests(baseline=True)
+    if not baseline or baseline[1] or (watch and watch.stopped):
         print("FAIL: the unmutated baseline is not green; no mutant can mean anything")
         mutation_baseline.explain()
         return 1
+    names, _ = baseline
+    print("\n== mutation controls (scripts/record_head_mutations.py)\n")
+    print(f"baseline: {len(names)} passed, 0 failed", flush=True)
 
     survivors = 0
     for what, path, anchor, replacement in MUTANTS:
@@ -427,15 +472,13 @@ def main():
             print(f"{what}: ANCHOR NOT FOUND EXACTLY ONCE in {path.name}")
             survivors += 1
             continue
-        try:
-            path.write_text(original.replace(anchor, replacement, 1))
-            built, passed, failed = cargo_tests()
-        finally:
-            path.write_text(original)
-        if not built:
-            verdict = "KILLED (does not build)"
-        elif failed:
-            verdict = f"KILLED ({failed} of {passed + failed} tests fail)"
+        with mutation_source.changed(path, original, original.replace(anchor, replacement, 1)):
+            result = cargo_tests()
+        if not result or result[0] != names or (watch and watch.stopped):
+            print(f"FAIL: {what}: invalid or incomplete Cargo result")
+            return 1
+        if result[1]:
+            verdict = f"KILLED ({result[1]} of {len(names)} tests fail)"
         else:
             verdict = "SURVIVED"
             survivors += 1
@@ -446,4 +489,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-report":
+        if not valid_report(pathlib.Path(sys.argv[2]).read_text()):
+            sys.exit("FAIL: incomplete or invalid record-head evidence")
+        sys.exit(0)
     sys.exit(main())

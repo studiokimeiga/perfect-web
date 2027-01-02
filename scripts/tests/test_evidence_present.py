@@ -8,10 +8,14 @@ own, with its control.
 import importlib.util
 import os
 import pathlib
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SCRIPTS))
 
 
 def load(name: str):
@@ -42,6 +46,23 @@ check:
 
 
 class Present(unittest.TestCase):
+    def test_clean_checkout_requires_committed_outputs_even_after_a_local_run(self):
+        root = self.tree()
+        self.addCleanup(shutil.rmtree, root)
+        with (root / "justfile").open("a") as recipes:
+            recipes.write('e14-atomic:\n    @mv "$report" docs/evidence/E14/atomic.txt\n')
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@test",
+                        "commit", "-qm", "checkout"], cwd=root, check=True)
+        for name in ("unrecorded", "track", "atomic"):
+            (root / f"docs/evidence/E14/{name}.txt").write_text("local output\n")
+        self.assertEqual(present.missing(root), [])
+        self.assertEqual(sorted(present.missing_from_head(root)), [
+            ("justfile", "e14-atomic", "docs/evidence/E14/atomic.txt"),
+            ("justfile", "e14-unrecorded", "docs/evidence/E14/unrecorded.txt"),
+            ("track.just", "e14-track", "docs/evidence/E14/track.txt"),
+        ])
     def tree(self):
         root = pathlib.Path(tempfile.mkdtemp(prefix="pw-evidence-"))
         (root / "just").mkdir()
@@ -82,3 +103,4 @@ class Present(unittest.TestCase):
     )
     def test_every_recipe_on_master_has_its_evidence(self):
         self.assertEqual(present.missing(), [])
+        self.assertEqual(present.missing_from_head(), [])

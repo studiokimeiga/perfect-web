@@ -908,7 +908,7 @@ def data_inputs(script: pathlib.Path) -> list[str]:
 def body_inputs(body: str) -> list[str]:
     """The programs and benchmarks a recipe's own lines name under
     `DATA_ROOTS`, a path or a glob: `e10-build`'s `examples/store/*.pw`."""
-    return sorted(set(re.findall(r"(?<![\w./-])((?:examples|benchmarks)/[\w.*?/-]+)", body)))
+    return sorted(set(re.findall(r"(?<![\w./-])((?:examples|benchmarks|packages)/[\w.*?/-]+)", body)))
 
 
 def names_path(pattern: str, path: str) -> bool:
