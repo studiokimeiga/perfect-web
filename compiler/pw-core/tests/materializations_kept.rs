@@ -9,10 +9,10 @@
 //! compiled. Each test states one case, with its control.
 
 use pw_core::backend::component::Built;
-use pw_core::build::build;
 use pw_core::check::Unit;
 use pw_core::contract::ImportKind;
 use pw_core::lower::lower_file;
+use pw_core::program::build;
 use pw_syntax::parse_tree;
 
 fn unit(path: &str, src: &str) -> Unit {

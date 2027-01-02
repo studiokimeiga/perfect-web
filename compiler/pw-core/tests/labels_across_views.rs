@@ -7257,6 +7257,20 @@ fn a_radio_button_waits_with_another_only_where_one_thing_shuts_both() {
             ],
             r#"<form id="f" on:submit|prevent=«LOG><fieldset disabled={other == "z"}><Ra /><Rb v={shared} /></fieldset><section hidden={other == "z"}><Rb v={me} /></section><button>"go"</button></form>"#,
         ),
+        (
+            "one in a section and in the set",
+            &[
+                (
+                    "Ra()",
+                    r#"<input type="radio" name="p" value="a" required aria-label="a" />"#,
+                ),
+                (
+                    "Rb(v: String)",
+                    r#"<input type="radio" name="p" value="b" checked={v == "x"} aria-label="b" />"#,
+                ),
+            ],
+            r#"<form id="f" on:submit|prevent=«LOG><section hidden={other == "z"}><Rb v={me} /></section><fieldset disabled={other == "z"}><Ra /><Rb v={shared} /></fieldset><button>"go"</button></form>"#,
+        ),
     ]);
 }
 
@@ -9197,6 +9211,34 @@ fn what_shuts_a_radio_button_is_asked_of_each_page_that_has_both() {
     ]);
 }
 
+/// So it is of a page and the layout around it, which are one page to who sees them.
+#[test]
+fn a_radio_button_in_a_page_and_in_its_layout_is_in_two_places() {
+    let views = view(
+        "Ra()",
+        r#"<input type="radio" name="p" value="a" required aria-label="a" />"#,
+    ) + &view(
+        "Rb(v: String)",
+        r#"<input type="radio" name="p" value="b" checked={v == "x"} aria-label="b" />"#,
+    );
+    let form = |mark: &str, v: &str| {
+        format!(
+            r#"<form on:submit|prevent={{() => {{ {mark}ship("k"); mine = "c" }}}}><fieldset disabled={{mine == "z"}}><Ra /><Rb v={{{v}}} /></fieldset><slot /><button>"go"</button></form>"#
+        )
+    };
+    let section = r#"<section hidden={other == "z"}><Rb v={me} /></section>"#;
+    judge(&[
+        (
+            "in a section of the page",
+            views.clone() + &laid(&form("«", "mine"), &[section]),
+        ),
+        (
+            "in the layout alone",
+            views.clone() + &laid(&form("", "me"), &["<p>\"n\"</p>"]),
+        ),
+    ]);
+}
+
 /// Enter presses the first button of a form, whether anybody sees it.
 #[test]
 fn enter_presses_the_first_button_there_is() {
@@ -9673,4 +9715,47 @@ fn a_message_names_what_decides_and_not_what_the_handler_sets() {
             .collect();
         assert_eq!(said.first().map(String::as_str), Some(r#"me == "x""#));
     }
+}
+
+/// A view may show itself in what may shut it, and a page with one is checked as
+/// any other, whichever of the two is written first. Until 2027-01-02 one written below
+/// its page was followed for ever.
+#[test]
+fn a_view_that_shows_itself_is_followed_to_an_end() {
+    let log = |markup: &str| {
+        markup
+            .replace("«LOG", "{() => { «ship(\"k\"); other = \"c\" }}")
+            .replace("LOG", "{() => { ship(\"k\"); other = \"c\" }}")
+    };
+    let radio = r#"<input type="radio" name="p" aria-label="n" />"#;
+    let itself = r#"{#if v == "q"}<Rec v={v} />{/if}"#;
+    let hides = format!(r#"<div hidden={{other == "z"}}>{itself}{radio}</div>"#);
+    let disables = format!(r#"<fieldset disabled={{other == "z"}}>{itself}{radio}</fieldset>"#);
+    // By way of another, and with the button that it is asked of in that one.
+    let by_another = r#"<div hidden={other == "z"}><Mid v={v} /></div>"#;
+    let mid = format!("<p>{itself}{radio}</p>");
+    let form = |own: &str| {
+        format!(
+            r#"<form id="f" on:submit|prevent=LOG><input type="radio" name="p" aria-label="n" {own} /><Rec v={{shared}} /><button>"b"</button></form>"#
+        )
+    };
+    let public = form(r#"required disabled={other == "z"}"#);
+    let private = form(r#"required checked={me == "x"} disabled={other == "z"}"#);
+    let private = private.replace("LOG", "«LOG");
+    let mut cases = Vec::new();
+    for (name, rec) in [
+        ("in what hides", hides.as_str()),
+        ("in what disables", &disables),
+        ("by another", by_another),
+    ] {
+        let views = view("Rec(v: String)", rec) + &view("Mid(v: String)", &mid);
+        for (told, markup) in [("public", &public), ("private", &private)] {
+            let page = page("P", &log(markup));
+            let name = format!("{name}, {told}");
+            cases.push((format!("{name}, the page first"), format!("{page}{views}")));
+            cases.push((format!("{name}, the page last"), format!("{views}{page}")));
+        }
+    }
+    let cases: Vec<_> = cases.iter().map(|(n, s)| (n.as_str(), s.clone())).collect();
+    judge(&cases);
 }

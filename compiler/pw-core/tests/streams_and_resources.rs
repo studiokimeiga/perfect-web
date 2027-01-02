@@ -151,7 +151,7 @@ fn a_static_resource_attribute_is_an_attribute() {
     };
     let ok = view("title={s}");
     checks_clean(&ok);
-    if let Err(e) = pw_core::build::build(&units(ok)) {
+    if let Err(e) = pw_core::program::build(&units(ok)) {
         panic!("{e}");
     }
     let found: Vec<String> = check_sources(&view("title={xs}"))

@@ -108,7 +108,7 @@ fn range_counts_compile_through_owned_shared_and_reader_only_set_imports() {
         "Bool",
     ] {
         let source = (BASE.to_string() + QUERIES).replace("Int where value >= 0", mark);
-        let build = pw_core::build::build(&units(&source));
+        let build = pw_core::program::build(&units(&source));
         assert!(
             build.is_ok(),
             "range build for {mark}: {:?}",
@@ -193,7 +193,7 @@ fn range_counts_compile_through_owned_shared_and_reader_only_set_imports() {
 #[test]
 fn a_table_without_declared_order_has_no_range_counts() {
     let source = BASE.replace("    order stamp\n", "");
-    let build = pw_core::build::build(&units(&source)).unwrap();
+    let build = pw_core::program::build(&units(&source)).unwrap();
     assert!(
         !build.tables.tables[0]
             .functions
@@ -224,7 +224,7 @@ fn range_count_inputs_keep_the_reader_and_the_nominal_order_type() {
             "argument 2 of `Ranges.count_after_by_owner`",
         ),
     ] {
-        let why = pw_core::build::build(&units(&source)).err();
+        let why = pw_core::program::build(&units(&source)).err();
         assert!(
             why.as_ref().is_some_and(|why| why.contains(required)),
             "typed range refusal: {why:?}"
@@ -322,7 +322,7 @@ fn generated_range_parameters_and_fields_do_not_alias_after_or_reader_names() {
                 declaration.name
             );
         }
-        let build = pw_core::build::build(&units);
+        let build = pw_core::program::build(&units);
         assert!(
             build.is_ok(),
             "reader field {field}: {:?}",
@@ -342,7 +342,7 @@ fn range_record_names_never_silently_alias_an_ordinary_selector_tuple() {
         "different range and ordinary selector meanings are refused by emitted identity: {found:#?}"
     );
     let valid = source.replace("after", "cursor");
-    let build = pw_core::build::build(&units(&valid));
+    let build = pw_core::program::build(&units(&valid));
     assert!(
         build.is_ok(),
         "renamed selector retains distinct records: {:?}",
@@ -373,7 +373,7 @@ fn range_scalar_and_set_imports_cannot_silently_alias() {
             "{found:#?}"
         );
         let valid = source.replace("a_many", "a_total");
-        let build = pw_core::build::build(&units(&valid)).unwrap();
+        let build = pw_core::program::build(&units(&valid)).unwrap();
         for name in [
             "count_after_by_a",
             "count_after_by_a_many",
@@ -402,7 +402,7 @@ fn the_range_mark_name_avoids_every_existing_row_field() {
     let program = units(&source);
     // Each failure an assertion's, which the strict mutation validator reads
     // (the L4 verify: an `unwrap` here made a kill INVALID).
-    let build = pw_core::build::build(&program);
+    let build = pw_core::program::build(&program);
     assert!(build.is_ok(), "the range build: {:?}", build.as_ref().err());
     let Ok(build) = build else { return };
     let scalar = build.tables.tables[0]

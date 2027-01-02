@@ -63,7 +63,7 @@ fn units(source: &str) -> Vec<Unit> {
 
 #[test]
 fn windows_compile_as_owned_and_shared_bounded_reads_of_existing_selectors() {
-    let build = pw_core::build::build(&units(SOURCE));
+    let build = pw_core::program::build(&units(SOURCE));
     assert!(build.is_ok(), "windows build: {:?}", build.as_ref().err());
     let tables = serde_json::to_value(build.unwrap().tables).unwrap();
     let functions = tables["tables"][0]["functions"].as_array().unwrap();
@@ -121,7 +121,7 @@ fn windows_compile_as_owned_and_shared_bounded_reads_of_existing_selectors() {
 #[test]
 fn window_bounds_do_not_alias_a_selector_parameter_named_limit() {
     let source = SOURCE.replace("bucket", "limit");
-    let build = pw_core::build::build(&units(&source));
+    let build = pw_core::program::build(&units(&source));
     assert!(
         build.is_ok(),
         "selector and bound parameter stay distinct: {:?}",
@@ -132,7 +132,7 @@ fn window_bounds_do_not_alias_a_selector_parameter_named_limit() {
 #[test]
 fn window_reads_still_require_the_readers_handle() {
     let source = SOURCE.replace("fn first(reader: User<UserId>", "fn first(reader: UserId");
-    let why = pw_core::build::build(&units(&source)).err();
+    let why = pw_core::program::build(&units(&source)).err();
     assert!(
         why.as_ref()
             .is_some_and(|why| why.contains("argument 1 of `Windows.first_by_owner`")
@@ -210,7 +210,7 @@ fn an_owned_readers_field_name_cannot_alias_generated_parameters() {
                 declaration.name
             );
         }
-        let build = pw_core::build::build(&units);
+        let build = pw_core::program::build(&units);
         assert!(
             build.is_ok(),
             "an owned field named {owner} is valid: {:?}",

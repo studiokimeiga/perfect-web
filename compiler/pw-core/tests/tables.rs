@@ -591,7 +591,7 @@ fn tables_json_states_each_table_its_functions_and_their_order() {
         &std::fs::read_to_string(root().join("examples/tables/schema.lock")).expect("the lock"),
     )
     .expect("a lock");
-    let build = pw_core::build::build_with(&units(&files), Some(&lock));
+    let build = pw_core::program::validate_with(&units(&files), Some(&lock)).into_build();
     assert!(
         build.is_ok(),
         "the fixture builds: {:?}",
@@ -989,7 +989,7 @@ fn pw0365_every_reference_across_sources_is_warned_and_builds() {
             "{refusal:#?}"
         );
         let files = program(&[("Users.pw", &users), ("Todos.pw", &todo)]);
-        pw_core::build::build(&units(&files)).expect("a warning permits a build");
+        pw_core::program::build(&units(&files)).expect("a warning permits a build");
     }
     // The control: both tables in one source.
     let one_source =
@@ -1143,7 +1143,7 @@ fn generic_fields_project_their_arguments_recursively_and_a_change_is_destructiv
 /// The schema `src` declares, as `pw build` writes `schema.lock`.
 fn released(src: &str) -> Schema {
     let files = program(&[("Todos.pw", src)]);
-    let build = pw_core::build::build(&units(&files)).expect("the release builds");
+    let build = pw_core::program::build(&units(&files)).expect("the release builds");
     Schema::read(&build.schema.written()).expect("a lock reads back")
 }
 
@@ -1560,7 +1560,7 @@ fn a_program_with_no_table_has_no_tables_file() {
         "plain.pw",
         "module plain\nfn one() -> Int !{} {\n    1\n}\n",
     )]);
-    let build = pw_core::build::build(&units(&files)).expect("builds");
+    let build = pw_core::program::build(&units(&files)).expect("builds");
     assert!(build.tables.tables.is_empty());
     let dir = std::env::temp_dir().join(format!("pw-tables-none-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1570,7 +1570,7 @@ fn a_program_with_no_table_has_no_tables_file() {
     let _ = std::fs::remove_dir_all(&dir);
     // And a program with one writes both, the lock reading back as written.
     let files = program(&[("Todos.pw", TODOS)]);
-    let build = pw_core::build::build(&units(&files)).expect("builds");
+    let build = pw_core::program::build(&units(&files)).expect("builds");
     let dir = std::env::temp_dir().join(format!("pw-tables-some-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     build.write(&dir).expect("writes");
@@ -1579,7 +1579,7 @@ fn a_program_with_no_table_has_no_tables_file() {
     assert_eq!(lock, build.schema);
     assert!(dir.join("tables.json").exists());
     let plain = program(&[("plain.pw", "module plain\nfn one() -> Int !{} { 1 }\n")]);
-    pw_core::build::build(&units(&plain))
+    pw_core::program::build(&units(&plain))
         .expect("plain builds")
         .write(&dir)
         .expect("rebuilds");

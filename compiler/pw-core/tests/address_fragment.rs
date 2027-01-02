@@ -91,7 +91,7 @@ fn plan(src: &str) -> pw_core::page_values::PageValues {
             src,
         })
         .collect();
-    let build = pw_core::build::build(&units).expect("builds");
+    let build = pw_core::program::build(&units).expect("builds");
     build
         .pages
         .iter()

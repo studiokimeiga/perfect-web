@@ -46,7 +46,7 @@ fn feed_build(change: fn(&str) -> String) -> Result<pw_core::build::Build, Strin
             });
         }
     }
-    pw_core::build::build(&units)
+    pw_core::program::build(&units)
 }
 
 /// `Club`, which `SignedIn` guards, `cache` as given, and the page binding it.
