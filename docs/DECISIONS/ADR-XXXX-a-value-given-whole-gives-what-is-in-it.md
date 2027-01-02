@@ -131,5 +131,8 @@ PW5006 says which type was given whole and where in it the private value is:
   reads an `Invoice` with its tenant in it needs `organization` in its key, though
   the tenant it was asked for is there. So does one that is given a tenant's
   record its key leaves out, though it never uses it.
+- **So is a shared page.** One that reads a `Row` with a secret in it, and shows
+  only the row's name, is refused (PW5001), though the query's own cache is
+  private. Have the page read a query that answers only the name.
 - **What a handler is told of a page's read** is what calling it makes: of a
   query whose body makes the secret, every field is one, as ADR-0129 has it.
