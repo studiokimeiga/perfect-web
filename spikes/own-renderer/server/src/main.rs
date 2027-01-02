@@ -11565,6 +11565,8 @@ fn val_to_value(v: &Val) -> Value {
             }
         }
         Val::Tuple(items) => Value::List(items.iter().map(val_to_value).collect()),
+        Val::Float64(f) => Value::Float(*f),
+        Val::Float32(f) => Value::Float(f64::from(*f)),
         other => Value::Text(format!("{other:?}")),
     }
 }
@@ -11780,6 +11782,8 @@ fn val_to_json(v: &Val) -> serde_json::Value {
         Val::Variant(name, payload) => case_json(name, payload.as_deref()),
         Val::Enum(name) => case_json(name, None),
         Val::Tuple(items) => serde_json::Value::Array(items.iter().map(val_to_json).collect()),
+        Val::Float64(f) => pw_render::float_json(*f),
+        Val::Float32(f) => pw_render::float_json(f64::from(*f)),
         other => serde_json::json!(format!("{other:?}")),
     }
 }
@@ -19085,6 +19089,37 @@ public query Store(",
                 payload: Some(Box::new(Value::Text("x".into())))
             }
         );
+    }
+
+    #[test]
+    fn a_float_is_a_number() {
+        // To a page, whose handler computes with what it captured, and to a browser. Either was
+        // the text `Float64(2.5)` (ADR-0133, amended 2027-01-01).
+        for (v, value, json) in [
+            (Val::Float64(2.5), 2.5, serde_json::json!(2.5)),
+            (Val::Float64(2.0), 2.0, serde_json::json!(2.0)),
+            (
+                Val::Float64(f64::INFINITY),
+                f64::INFINITY,
+                serde_json::json!("Infinity"),
+            ),
+            (Val::Float32(0.5), 0.5, serde_json::json!(0.5)),
+        ] {
+            assert_eq!(val_to_value(&v), Value::Float(value));
+            assert_eq!(val_to_json(&v), json);
+            let some = Val::Option(Some(Box::new(v)));
+            assert_eq!(
+                val_to_value(&some),
+                Value::Variant {
+                    case: "some".into(),
+                    payload: Some(Box::new(Value::Float(value)))
+                }
+            );
+            assert_eq!(
+                val_to_json(&some),
+                serde_json::json!({ "$case": "some", "value": json })
+            );
+        }
     }
 
     #[test]

@@ -338,8 +338,12 @@ pub(crate) fn constant(
             Instr::Variant { case, payload, .. } => {
                 let mut out = serde_json::Map::new();
                 out.insert("$case".into(), J::String(case_name(*case).into()));
-                if let Some(p) = payload {
-                    out.insert("value".into(), get(&held, p)?);
+                // `()` is the one value JSON writes as nothing.
+                if let Some(p) = payload
+                    && let value = get(&held, p)?
+                    && !value.is_null()
+                {
+                    out.insert("value".into(), value);
                 }
                 J::Object(out)
             }
@@ -657,67 +661,62 @@ fn held_back(program: &Program, def: DefId, args: &[Type]) -> Result<(), String>
         });
         if back {
             return Err(format!(
-                "a value of type {:?}, which holds {:?} and is held by it: two types that \
+                "a value of type {}, which holds {} and is held by it: two types that \
                  hold each other are not on the browser's wire yet",
-                Type::Nominal(def, args.to_vec()),
-                Type::Nominal(*d, a.clone())
+                super::lower::written_in(&program.types, &Type::Nominal(def, args.to_vec())),
+                super::lower::written_in(&program.types, &Type::Nominal(*d, a.clone()))
             ));
         }
     }
     Ok(())
 }
 
-/// **Does a value of `ty` hold a type that contains itself** (ADR-0194)?
+/// **A type that contains itself which a value of `ty` holds**, if any (ADR-0194).
 /// A decoder or an encoder here is written out by the type's shape, so one
 /// for such a type would never end.
-fn holds_itself(program: &Program, ty: &Type) -> bool {
+fn held_in_itself(program: &Program, ty: &Type) -> Option<Type> {
     fn walk(
         program: &Program,
         ty: &Type,
         path: &mut Vec<(crate::resolve::DefId, Vec<Type>)>,
         clear: &mut BTreeSet<(crate::resolve::DefId, Vec<Type>)>,
-    ) -> bool {
+    ) -> Option<Type> {
         match ty {
             Type::Nominal(d, args) => {
                 let key = (*d, args.clone());
                 if path.contains(&key) {
-                    return true;
+                    return Some(ty.clone());
                 }
                 if clear.contains(&key) {
-                    return false;
+                    return None;
                 }
-                let Some(shape) = program
-                    .types
-                    .iter()
-                    .find(|t| t.def == *d && t.args == *args)
-                    .map(|t| &t.shape)
-                else {
-                    return false;
-                };
+                let mut all = program.types.iter();
+                let shape = &all.find(|t| t.def == *d && t.args == *args)?.shape;
                 path.push(key.clone());
                 let found = match shape {
                     Shape::Alias(of) => walk(program, of, path, clear),
-                    Shape::Record { fields } => {
-                        fields.iter().any(|(_, t)| walk(program, t, path, clear))
-                    }
+                    Shape::Record { fields } => fields
+                        .iter()
+                        .find_map(|(_, t)| walk(program, t, path, clear)),
                     Shape::Variant { cases } => cases
                         .iter()
-                        .any(|(_, fs)| fs.iter().any(|t| walk(program, t, path, clear))),
+                        .find_map(|(_, fs)| fs.iter().find_map(|t| walk(program, t, path, clear))),
                 };
                 path.pop();
-                if !found {
+                if found.is_none() {
                     clear.insert(key);
                 }
                 found
             }
             Type::List(t) | Type::Option(t) | Type::Set(t) => walk(program, t, path, clear),
             Type::Result(a, b) | Type::Map(a, b) => {
-                walk(program, a, path, clear) || walk(program, b, path, clear)
+                walk(program, a, path, clear).or_else(|| walk(program, b, path, clear))
             }
-            Type::Function(ps, r) => {
-                ps.iter().any(|t| walk(program, t, path, clear)) || walk(program, r, path, clear)
-            }
-            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Unit => false,
+            Type::Function(ps, r) => ps
+                .iter()
+                .find_map(|t| walk(program, t, path, clear))
+                .or_else(|| walk(program, r, path, clear)),
+            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Unit => None,
         }
     }
     walk(program, ty, &mut Vec::new(), &mut BTreeSet::new())
@@ -783,6 +782,10 @@ struct Emitter<'p> {
     /// arrives rather than being carried on; the page's own values, its
     /// signals, captures and events, are read as they are (ADR-0433).
     outside: bool,
+    /// Whether what is decoded now is the page's own, a signal's value, which a handler wrote
+    /// as it held it: each `Float` in it is a number. What a host writes may hold the text of
+    /// one that is not finite (ADR-0133).
+    own: bool,
     /// **How many times each value of the body is read** (ADR-0436),
     /// counted before it is written: an `Option` the match after it reads,
     /// and nothing else, is taken apart where it is made.
@@ -1088,6 +1091,7 @@ impl<'p> Emitter<'p> {
             handler: false,
             graphs: false,
             outside: false,
+            own: false,
             reads: BTreeMap::new(),
             unmade: BTreeSet::new(),
             body: String::new(),
@@ -1206,6 +1210,10 @@ impl<'p> Emitter<'p> {
             return Err("its body does not return a value".into());
         };
         for ((v, t), path) in f.params.iter().zip(paths) {
+            // `{:Ok(x)}` of a `Result<Unit, E>` (ADR-0485): a page has no value for `x`.
+            if *t == Type::Unit {
+                return Err(format!("`{path}`, which is `()`: write `()` in its place"));
+            }
             let at: String = path.split('.').map(|s| format!("[{}]", json(s))).collect();
             let decoded = self.decode(&format!("context.captures{at}"), t)?;
             self.line(&format!("const {} = {decoded};", val(*v)));
@@ -1269,19 +1277,22 @@ impl<'p> Emitter<'p> {
     /// Whether a value of `ty`, one [`Emitter::same_on_wire`] holds, holds an
     /// `Int`, which writing it to the wire checks.
     fn holds_int(&self, ty: &Type) -> bool {
+        self.holds(ty, &Type::Int)
+    }
+
+    /// Whether a value of `ty`, one [`Emitter::same_on_wire`] holds, holds one of `scalar`.
+    fn holds(&self, ty: &Type, scalar: &Type) -> bool {
+        let any = |ts: &[Type]| ts.iter().any(|t| self.holds(t, scalar));
         match ty {
-            Type::Int => true,
-            Type::List(t) | Type::Option(t) => self.holds_int(t),
-            Type::Result(t, e) => self.holds_int(t) || self.holds_int(e),
+            Type::List(t) | Type::Option(t) => self.holds(t, scalar),
+            Type::Result(t, e) => self.holds(t, scalar) || self.holds(e, scalar),
             Type::Nominal(def, args) => match self.shape(*def, args) {
-                Some(Shape::Alias(of)) => self.holds_int(of),
-                Some(Shape::Record { fields }) => fields.iter().any(|(_, t)| self.holds_int(t)),
-                Some(Shape::Variant { cases }) => cases
-                    .iter()
-                    .any(|(_, ts)| ts.iter().any(|t| self.holds_int(t))),
+                Some(Shape::Alias(of)) => self.holds(of, scalar),
+                Some(Shape::Record { fields }) => fields.iter().any(|(_, t)| self.holds(t, scalar)),
+                Some(Shape::Variant { cases }) => cases.iter().any(|(_, ts)| any(ts)),
                 None => false,
             },
-            _ => false,
+            _ => ty == scalar,
         }
     }
 
@@ -1393,25 +1404,40 @@ impl<'p> Emitter<'p> {
         // would never end (ADR-0194). A signal's value is read as its nodes
         // (ADR-0205); what a host writes, a capture or a command's error, is
         // written nested by what knows no type, and is not read yet.
-        if !self.graphs && holds_itself(self.program, ty) {
+        if !self.graphs
+            && let Some(own) = held_in_itself(self.program, ty)
+        {
             return Err(format!(
-                "a captured {ty:?}, which holds a type that contains itself: the browser's \
-                 wire does not carry one yet"
+                "a value of type {} contains itself, and the browser's wire does not carry one \
+                 here yet",
+                self.written(&own)
             ));
         }
         self.decode_in(expr, ty, None)
     }
 
+    /// A type in a refusal, as the program writes it.
+    fn written(&self, ty: &Type) -> String {
+        super::lower::written_in(&self.program.types, ty)
+    }
+
     /// [`Emitter::decode`], inside the graph of the type `inside` names,
     /// where a value of that type is a node it holds (ADR-0205).
     fn decode_in(&self, expr: &str, ty: &Type, inside: Option<&Graph>) -> Result<String, String> {
-        let refused = || format!("a captured {ty:?}, which the document does not carry");
-        if !self.outside && self.same_on_wire(ty) {
+        let refused = || {
+            format!(
+                "a captured {}, which the document does not carry",
+                self.written(ty)
+            )
+        };
+        if !self.outside && self.same_on_wire(ty) && (self.own || !self.holds(ty, &Type::Float)) {
             return Ok(expr.to_string());
         }
         Ok(match ty {
-            Type::Int => expr.to_string(),
-            Type::Float | Type::Str | Type::Bool => expr.to_string(),
+            Type::Int | Type::Str | Type::Bool => expr.to_string(),
+            // One that is not finite comes as its text: JSON has no number for it (ADR-0133).
+            Type::Float if !self.own => format!("Number({expr})"),
+            Type::Float => expr.to_string(),
             // Nothing, whatever the wire holds: a command's `Ok` is answered
             // without its value (ADR-0157).
             Type::Unit => "undefined".to_string(),
@@ -1493,8 +1519,8 @@ impl<'p> Emitter<'p> {
             }
             _ => {
                 return Err(format!(
-                    "a {:?}, whose shape is unknown",
-                    Type::Nominal(def, args.to_vec())
+                    "a {}, whose shape is unknown",
+                    self.written(&Type::Nominal(def, args.to_vec()))
                 ));
             }
         };
@@ -1603,11 +1629,17 @@ impl<'p> Emitter<'p> {
                     format!("((o) => ({{ {} }}))({v})", out.join(", "))
                 }
                 Some(Shape::Variant { cases }) => self.wire_cases(v, &cases, inside)?,
-                None => return Err(format!("a value of type {ty:?}, whose shape is unknown")),
+                None => {
+                    return Err(format!(
+                        "a value of type {}, whose shape is unknown",
+                        self.written(ty)
+                    ));
+                }
             },
             other => {
                 return Err(format!(
-                    "a value of type {other:?}, which JSON cannot carry"
+                    "a value of type {}, which JSON cannot carry",
+                    self.written(other)
                 ));
             }
         })
@@ -1636,8 +1668,8 @@ impl<'p> Emitter<'p> {
             Some(Shape::Variant { cases }) => self.wire_cases("n", &cases, Some(&graph))?,
             _ => {
                 return Err(format!(
-                    "a value of type {:?}, whose shape is unknown",
-                    Type::Nominal(def, args.to_vec())
+                    "a value of type {}, whose shape is unknown",
+                    self.written(&Type::Nominal(def, args.to_vec()))
                 ));
             }
         };
@@ -1659,7 +1691,7 @@ impl<'p> Emitter<'p> {
         for (name, fields) in cases {
             let wire = json(&crate::wit::ident(name));
             let built = match fields.as_slice() {
-                [] => format!("{{ $case: {wire} }}"),
+                [] | [Type::Unit] => format!("{{ $case: {wire} }}"),
                 [one] => format!(
                     "{{ $case: {wire}, value: {} }}",
                     self.wire_in("c.value", one, inside)?
@@ -1699,11 +1731,13 @@ impl<'p> Emitter<'p> {
                 Some(Shape::Alias(of)) => self.wire(v, &of),
                 Some(Shape::Record { .. } | Shape::Variant { .. }) => self.wire_value(v, ty),
                 _ => Err(format!(
-                    "a command argument of type {ty:?}, which a browser cannot send"
+                    "a command argument of type {}, which a browser cannot send",
+                    self.written(ty)
                 )),
             },
             other => Err(format!(
-                "a command argument of type {other:?}, which a browser cannot send"
+                "a command argument of type {}, which a browser cannot send",
+                self.written(other)
             )),
         }
     }
@@ -2106,9 +2140,9 @@ impl<'p> Emitter<'p> {
                 }
                 // A signal's value, which the build or a handler wrote, as
                 // its nodes where its type contains itself (ADR-0205).
-                self.graphs = true;
+                (self.graphs, self.own) = (true, true);
                 let decoded = self.decode(&format!("context.get({})", json(signal)), ty);
-                self.graphs = false;
+                (self.graphs, self.own) = (false, false);
                 let decoded = decoded?;
                 self.line(&format!("const {r} = {decoded};"));
             }
@@ -2213,7 +2247,12 @@ impl<'p> Emitter<'p> {
                 self.line(&format!("const {r} = {}[{key}];", val(*of)));
             }
             Instr::Variant { case, payload, .. } => {
-                let expr = match (case, payload) {
+                // `Ok(())` holds nothing, as its WIT case has no payload (ADR-0485).
+                let held = match payload {
+                    Some(p) if self.types.get(p) == Some(&Type::Unit) => &None,
+                    p => p,
+                };
+                let expr = match (case, held) {
                     (BuiltinCase::None, _) => self.uses("none").to_string(),
                     (BuiltinCase::Some, Some(p)) => format!("{}({})", self.uses("some"), val(*p)),
                     (c, Some(p)) => {

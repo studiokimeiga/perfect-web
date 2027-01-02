@@ -37,8 +37,8 @@ MUTANTS = [
     (
         "the handler's compiler refuses a `Result` sent",
         LOWER,
-        "            sendable_within(cx, t, on_the_way) && sendable_within(cx, e, on_the_way)\n",
-        "            false && sendable_within(cx, t, on_the_way) && sendable_within(cx, e, on_the_way)\n",
+        "            .all(|t| **t == Type::Unit || sendable_within(cx, t, on_the_way)),",
+        "            .all(|t| false && (**t == Type::Unit || sendable_within(cx, t, on_the_way))),",
     ),
     (
         "the handler's compiler refuses a declared case sent",

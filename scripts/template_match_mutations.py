@@ -91,6 +91,14 @@ MUTANTS = [
         "        Val::Variant(name, payload) => case(name, payload.as_deref())?,\n",
         "",
     ),
+    (
+        "a case with no payload is not shown",
+        RENDER,
+        "        _ => env.clone(),\n    };\n    // A case of several fields",
+        "        (None, _) => env.clone(),\n"
+        "        _ => return Err(Blocked::MissingValue { path: case.clone() }),\n"
+        "    };\n    // A case of several fields",
+    ),
 ]
 
 TESTS = [
