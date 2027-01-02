@@ -4,7 +4,8 @@ parameter of its name.
 
 Each mutant undoes one piece of how a named argument reaches its parameter:
 in the checker's relations, in its refusals, in the labels' carried
-parameters, and in the backend, where it decides what a program computes.
+parameters, and in the backend, where it decides what a program computes;
+and in the refusal of a name out of its place where nothing arranges them.
 The named-argument tests, and the conformance test that runs the call
 through the E8 host, must then fail.
 
@@ -22,6 +23,8 @@ VALUES = ROOT / "compiler/pw-core/src/values.rs"
 SIGNATURES = ROOT / "compiler/pw-core/src/signatures.rs"
 LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 LOWER = ROOT / "compiler/pw-core/src/backend/lower.rs"
+TREE = ROOT / "compiler/pw-core/src/lower.rs"
+GRAPH = ROOT / "compiler/pw-core/src/graph.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -60,6 +63,68 @@ MUTANTS = [
         LOWER,
         "        for (a, i) in args.iter().zip(order) {",
         "        for (a, i) in args.iter().zip(offset..) {",
+    ),
+    # What passes its arguments on in the order written ("What passes its
+    # arguments on in order is given them in order").
+    (
+        "a statement's names are dropped",
+        TREE,
+        "        if names.iter().any(Option::is_some) {",
+        "        if false && names.iter().any(Option::is_some) {",
+    ),
+    (
+        "a statement's names are read and not checked",
+        VALUES,
+        "                    (target, given.map(|(i, a)| (name(i), *a)).collect())",
+        "                    (target, given.map(|(i, a)| (name(i).filter(|_| false), *a)).collect())",
+    ),
+    (
+        "a name out of its place is not refused",
+        VALUES,
+        "        solved.relations.extend(moved);",
+        "        drop(moved);",
+    ),
+    (
+        "a statement may name them out of order",
+        VALUES,
+        "        let statement = matches!(self.body.expr(id), Expr::Keyword { .. });",
+        "        let statement = false;",
+    ),
+    (
+        "a stream's query may name them out of order",
+        VALUES,
+        """                crate::hir::Node::Element { tag, attrs, .. } if tag == "stream" => {""",
+        """                crate::hir::Node::Element { tag, attrs, .. } if tag == "no" => {""",
+    ),
+    (
+        "an optimistic entry may name them out of order",
+        VALUES,
+        "            .chain(decl.optimistic_clauses().iter().map(|(_, t, _)| t.root))",
+        "            .chain(decl.optimistic_clauses().iter().map(|(_, t, _)| t.root).take(0))",
+    ),
+    (
+        "a clause's key is held as it is written",
+        GRAPH,
+        "        placed.sort_by_key(|(place, _)| *place);\n",
+        "",
+    ),
+    (
+        "a clause's key is arranged by no declaration",
+        GRAPH,
+        "        let names = node.map_or(&[][..], |n| &n.params);\n",
+        "        let names = node.map_or(&[][..], |_| &[]);\n",
+    ),
+    (
+        "a call may not name them out of order",
+        VALUES,
+        "        if !statement && !self.in_order.contains(&id) {",
+        "        if false && !statement && !self.in_order.contains(&id) {",
+    ),
+    (
+        "an argument left out is said to be out of its place",
+        VALUES,
+        "        if !solved.relations.iter().any(miscounted) {",
+        "        if true || !solved.relations.iter().any(miscounted) {",
     ),
 ]
 

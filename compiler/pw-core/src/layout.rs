@@ -177,7 +177,8 @@ fn observation_feedback(
         return;
     }
 
-    for id in body.walk() {
+    let callees = body.callees();
+    for id in body.walk().into_iter().filter(|id| !callees.contains(id)) {
         let Some((target, property)) = layout_affecting_write(body, types, id) else {
             continue;
         };
@@ -463,17 +464,22 @@ fn custom_property_arg(body: &Body, id: ExprId, callee: &str) -> Option<String> 
 /// - `shrink(self)` where `shrink` DECLARES `style.mutate<LayoutAffect>` —
 ///   the target is whichever argument the helper was handed.
 ///
+/// Either may be read as a member, `self.shrink`, which the callee of `self.shrink()` is too.
+///
 /// Without the second, moving the write into a helper removed the feedback
 /// cycle from view, which would make the rule about where the code sits.
 fn layout_affecting_write(body: &Body, types: &Types<'_>, id: ExprId) -> Option<(String, String)> {
-    let Expr::Call { callee, args } = body.expr(id) else {
-        return None;
+    let (callee, args) = match body.expr(id) {
+        Expr::Call { callee, args } => (*callee, args.as_slice()),
+        // `self.shrink` runs it as `self.shrink()` does (ADR-0048).
+        Expr::Field { .. } => (id, [].as_slice()),
+        _ => return None,
     };
-    let sig = types.callee(body, *callee)?;
+    let sig = types.callee(body, callee)?;
     if !sig.effects.iter().any(|e| e == LAYOUT_AFFECTING) {
         return None;
     }
-    match body.expr(*callee) {
+    match body.expr(callee) {
         // A member call: the receiver is what is written.
         Expr::Field { base, name } => Some((root_name(body, *base)?, name.clone())),
         // A free function that declares the effect: whatever it was given.

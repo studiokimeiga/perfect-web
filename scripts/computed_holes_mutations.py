@@ -54,8 +54,8 @@ MUTANTS = [
     (
         "a name a lambda binds is read from outside",
         TEMPLATE,
-        "            Some(Binder::Pattern(p)) => !inner.contains(&p),\n",
-        "            Some(Binder::Pattern(_)) => true,\n",
+        "            Some(b) => !own.contains(&b),\n",
+        "            Some(_) => true,\n",
     ),
     (
         "a view that contains itself computes",
@@ -193,6 +193,18 @@ MUTANTS = [
         SERVER,
         '            .chain(plan["derived"].as_array().into_iter().flatten())\n',
         "",
+    ),
+    (
+        "a part that does not compile is said to have no body",
+        COMPONENT,
+        "            (None, Some(_)) if world.derived.is_some() => {\n",
+        "            (None, Some(_)) if world.derived.is_some() && p.worlds.is_empty() => {\n",
+    ),
+    (
+        "a part is refused for what another part cannot do",
+        COMPONENT,
+        "            .filter(|r| r.of == world.declaration && r.derived == world.derived)\n",
+        "            .filter(|r| r.of == world.declaration)\n",
     ),
 ]
 

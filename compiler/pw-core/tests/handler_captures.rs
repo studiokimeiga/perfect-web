@@ -92,6 +92,25 @@ fn a_handler_reads_what_it_captures() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
+/// A name that the handler binds again is read from around it first, and that is told.
+#[test]
+fn a_name_bound_again_is_read_before_it_is() {
+    assert_eq!(
+        reported(&page(
+            "resumable() => {\n                        \
+             let item = item.id\n                        \
+             let _added = add_to_cart(item, PositiveInt(1))\n                    }",
+        )),
+        ["PW5025 `ShopPage`'s handler reads `item`, which it does not capture"],
+    );
+    let found = reported(&page(
+        "() => {\n                        \
+         let item = item.id\n                        \
+         let _added = add_to_cart(item, PositiveInt(1))\n                    }",
+    ));
+    assert!(found.is_empty(), "{found:#?}");
+}
+
 #[test]
 fn a_page_parameter_is_captured_too() {
     // `id` is the page's, bound where it renders. Read twice, reported once.

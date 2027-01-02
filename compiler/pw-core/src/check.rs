@@ -465,7 +465,7 @@ fn check_as_written(
             out.extend(who_may_run(&u.hir, i, &sent));
             // ADR-0157: a command is one request a page's handler sends, and
             // what it answers is whether it committed.
-            out.extend(called_outside_a_handler(&u.hir, i, sigs));
+            out.extend(called_outside_a_handler(&u.hir, i, sigs, inference));
             // ADR-0160: a page is served at its route, which gives its
             // parameters, and one route is one page's.
             out.extend(crate::routes::parameters_agree(&u.hir, i, sigs));
@@ -515,7 +515,9 @@ fn check_as_written(
                 hirs, i, workspace, sigs,
             ));
             out.extend(crate::predicates::answered_per_reader(hirs, i, workspace));
-            out.extend(crate::predicates::read_unasked(hirs, i, workspace));
+            out.extend(crate::predicates::read_unasked(
+                hirs, i, workspace, inference,
+            ));
             // ADR-0307: a control is shown where its command's predicates hold.
             out.extend(crate::holds::check(hirs, workspace, sigs, i));
             out.extend(answer_read_for_a_value(&u.hir, i, sigs));
@@ -1118,7 +1120,15 @@ fn command_called(
 /// would run without them, so what it invalidates would stay stale and what
 /// it emits would go unheard; and its caller is answered whether it
 /// committed, which only a request is.
-fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Diagnostic> {
+///
+/// Read as a member it is called too (amended 2026-12-31): `{shop.wipe}` ran the body of
+/// `wipe` each time that the page was shown, and nobody was asked what it `requires`.
+fn called_outside_a_handler(
+    hir: &Hir,
+    unit: usize,
+    sigs: &Signatures,
+    inference: &crate::effects::Inference<'_>,
+) -> Vec<Diagnostic> {
     let code = crate::codes::COMMAND_OUTSIDE_A_HANDLER;
     let mut out = Vec::new();
     for (_, decl) in hir.all_decls() {
@@ -1128,11 +1138,19 @@ fn called_outside_a_handler(hir: &Hir, unit: usize, sigs: &Signatures) -> Vec<Di
             .into_iter()
             .flat_map(|h| body.walk_from(h))
             .collect();
+        let members = inference.members_run(unit, body);
+        let member = |e: ExprId| match members.get(&e)? {
+            (name, Some(def)) => {
+                (sigs.kind_of(*def) == Some(DeclKind::Command)).then(|| name.clone())
+            }
+            (_, None) => None,
+        };
         for e in body.walk() {
             if sent.contains(&e) {
                 continue;
             }
-            let Some((command, _)) = command_called(body, sigs, unit, e) else {
+            let named = command_called(body, sigs, unit, e).map(|(path, _)| path);
+            let Some(command) = named.or_else(|| member(e)) else {
                 continue;
             };
             out.push(Diagnostic {
@@ -3045,7 +3063,7 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
             let captured: BTreeSet<String> = crate::resume::capture_roots(body, &lexical, lambda)
                 .into_keys()
                 .collect();
-            let own = crate::resolve::local_bindings_from(body, lambda);
+            let own = crate::lexical::made_in(body, lambda);
             // A page's signal is the browser's, and the handler reaches it
             // through its context: it is not captured (ADR-0130).
             let signal = |b: Option<crate::lexical::Binder>| {
@@ -3062,8 +3080,10 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
                     continue;
                 };
                 let (n, at, b) = (n.as_str(), body.expr_span(e), lexical.binder(e));
-                let bound = b.is_some() && !signal(b);
-                if !bound || captured.contains(n) || own.contains(n) || !reported.insert(n) {
+                let Some(binder) = b.filter(|_| !signal(b)) else {
+                    continue;
+                };
+                if captured.contains(n) || own.contains(&binder) || !reported.insert(n) {
                     continue;
                 }
                 out.push(Diagnostic {
@@ -10015,18 +10035,11 @@ fn named_reads(
         return Vec::new();
     };
     let sigs = inference.sigs();
-    let walk = body.walk();
-    let called: BTreeSet<hir::ExprId> = walk
-        .iter()
-        .filter_map(|id| match body.expr(*id) {
-            Expr::Call { callee, .. } => Some(*callee),
-            _ => None,
-        })
-        .collect();
+    let called = body.callees();
     let types = std::cell::OnceCell::new();
     let types = || types.get_or_init(|| crate::infer::Types::of_decl(sigs, hir, decl, body));
     let mut out = Vec::new();
-    for id in walk {
+    for id in body.walk() {
         let path = || path_of(body, id);
         let read = match body.expr(id) {
             // A name of a local is the local's, never a declaration of its

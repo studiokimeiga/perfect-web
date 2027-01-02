@@ -170,7 +170,7 @@ pub struct Edge {
     pub from: String,
     pub to: String,
     pub kind: EdgeKind,
-    /// The arguments as written, in order.
+    /// The arguments as written, in the order of their parameters.
     pub key: Vec<String>,
 }
 
@@ -294,7 +294,9 @@ impl Graph {
                     // past a missing comma was not in it, and a comma inside
                     // a key's string split the key.
                     for k in &p.keys {
-                        g.push_edge(&from, &k.name, kind, k.written.clone(), resolve(&k.name));
+                        let to = resolve(&k.name);
+                        let key = g.arranged(to.as_deref(), k);
+                        g.push_edge(&from, &k.name, kind, key, to);
                     }
                 }
 
@@ -339,6 +341,23 @@ impl Graph {
             .sort_by(|a, b| (&a.from, &a.name, a.kind).cmp(&(&b.from, &b.name, b.kind)));
         g.dangling.dedup();
         g
+    }
+
+    /// **A clause's key, each argument in its parameter's place** (ADR-0081).
+    /// What reads the graph compares a key with an event's values position by
+    /// position. Until 2026-12-29 it held them as written, so
+    /// `invalidates_on Changed(why = b, to = a)` listened for the wrong
+    /// entries. One whose names do not arrange is refused, and stays as written.
+    fn arranged(&self, to: Option<&str>, key: &crate::hir::ClauseKey) -> Vec<String> {
+        let node = to.and_then(|to| self.nodes.iter().find(|n| n.path == to));
+        let names = node.map_or(&[][..], |n| &n.params);
+        let written: Vec<Option<&str>> = key.args.iter().map(|a| a.name.as_deref()).collect();
+        let Ok(places) = crate::signatures::arrange(names, 0, &written) else {
+            return key.written.clone();
+        };
+        let mut placed: Vec<_> = places.into_iter().zip(&key.written).collect();
+        placed.sort_by_key(|(place, _)| *place);
+        placed.into_iter().map(|(_, k)| k.clone()).collect()
     }
 
     fn push_edge(

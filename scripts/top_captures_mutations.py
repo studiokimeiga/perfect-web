@@ -3,8 +3,9 @@
 captures is set again when it changes (ADR-0210's urgent defect 2).
 
 Each mutant undoes one piece: the template's read of a handler's captures,
-the plan's entry for it, the server's state and its patch, and the
-speculation's region. The tests of each must then fail.
+the plan's entry for it, the server's state and its patch, the
+speculation's region, and what an element that reads two queries has of
+each (amended 2026-12-31). The tests of each must then fail.
 
 Run from the repository root; `just e14-top-captures` records the output.
 The source is restored after every mutant, whatever happens.
@@ -20,14 +21,15 @@ TEMPLATE = ROOT / "compiler/pw-core/src/template_ir.rs"
 PLAN = ROOT / "compiler/pw-core/src/page_values.rs"
 SPECULATION = ROOT / "compiler/pw-core/src/backend/speculation.rs"
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
+RUNTIME = ROOT / "spikes/own-renderer/public/pw-runtime.mjs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
     (
         "a handler's captures are no read",
         TEMPLATE,
-        "                        ReadKind::Captures,\n                        ReadAt::Expr(*e),\n",
-        "                        ReadKind::Meta,\n                        ReadAt::Expr(*e),\n",
+        "ix.read(id, &read, ReadKind::Captures, ReadAt::Expr(at), ctx);",
+        "ix.read(id, &read, ReadKind::Meta, ReadAt::Expr(at), ctx);",
     ),
     (
         "the plan lists no handler",
@@ -53,11 +55,42 @@ MUTANTS = [
         "                    format!(\"{{ kind: \\\"captures\\\", part: {} }}\", r.part)\n",
         "                    format!(\"{{ kind: \\\"attribute\\\", part: {} }}\", r.part)\n",
     ),
+    (
+        "a handler of two queries is written again for the first alone",
+        SPECULATION,
+        "            r.part == read.part.0 && (r.kind != RegionKind::Captures || r.binding == root)\n",
+        "            r.part == read.part.0\n",
+    ),
+    (
+        "an attribute of two queries is taken",
+        SPECULATION,
+        "        if let Some(r) = beside {\n",
+        "        if let Some(r) = beside.filter(|_| false) {\n",
+    ),
+    (
+        "what an element has of another query is not kept",
+        RUNTIME,
+        "    const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
+        "    const kept = false;\n",
+    ),
+    (
+        "a field the speculated value has not is what it was",
+        RUNTIME,
+        "    const kept = held && read(e, at.split(\".\")[0]) === NONE;\n",
+        "    const kept = held && read(e, at) === NONE;\n",
+    ),
+    (
+        "what an element has is read by the page's name",
+        RUNTIME,
+        "    const v = kept ? read(held, path) : read(e, at);\n",
+        "    const v = kept ? read(held, at) : read(e, at);\n",
+    ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "top_level_captures"],
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--", "a_handlers_captures_at_the_top_of_the_page_are_set_again"],
+    ["node", "--test", "--test-reporter=tap", "spikes/own-renderer/renderer-contract.test.mjs"],
 ]
 
 
@@ -68,6 +101,7 @@ def run_tests():
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         out = r.stdout + r.stderr
         results = re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed", out)
+        results += re.findall(r"^# pass (\d+)\n# fail (\d+)$", out, re.M)
         if not results:
             built = False
             continue

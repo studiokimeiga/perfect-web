@@ -133,6 +133,21 @@ MUTANTS = [
         "    for (_, called, read) in named {\n",
     ),
     (
+        "a member function read as a member is no call",
+        CHECK,
+        "                    if !sig.is_field() {\n                        out.push((id, name.clone(), sig.definition));\n",
+        "                    if !sig.is_field() && called.contains(&id) {\n"
+        "                        out.push((id, name.clone(), sig.definition));\n",
+    ),
+    (
+        "what a field holds is taken for the function of its name",
+        CHECK,
+        "                        out.push((id, name.clone(), sig.definition));\n                    }\n",
+        "                        out.push((id, name.clone(), sig.definition));\n"
+        "                    } else if let Some(def) = inference.called_from(at, name) {\n"
+        "                        out.push((id, name.clone(), def));\n                    }\n",
+    ),
+    (
         "a query is named for the secret that it uses",
         CHECK,
         "            true => self.answers(read),\n",

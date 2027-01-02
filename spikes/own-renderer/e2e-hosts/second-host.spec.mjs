@@ -20,6 +20,7 @@
 //     session run are each answered (ADR-0389, amended 2026-11-02).
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { nextDocument } from "../e2e/next-document.mjs";
 
@@ -27,7 +28,7 @@ const PORT = Number(process.env.PORT ?? 3141);
 const ENGINES = ["chromium", "firefox", "webkit"];
 const DATABASE = process.env.PW_FEED_DATABASE_URL ?? "";
 // The development server the recipe built, where the main suite's is.
-const SERVER = "../../target/debug/pw-dev-server";
+const SERVER = resolve("../../", process.env.CARGO_TARGET_DIR ?? "target", "debug", "pw-dev-server");
 
 /** The engine's schema dropped, where `psql` can; a schema left behind holds
  * a run's posts and nothing else, and the next run of the engine drops it. */

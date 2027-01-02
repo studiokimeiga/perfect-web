@@ -20,6 +20,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESUME = ROOT / "compiler/pw-core/src/resume.rs"
 BUILD = ROOT / "compiler/pw-core/src/build.rs"
+CHECK = ROOT / "compiler/pw-core/src/check.rs"
+LEXICAL = ROOT / "compiler/pw-core/src/lexical.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 
 # (what is undone, file, anchor, replacement)
@@ -40,14 +42,50 @@ MUTANTS = [
     (
         "a signal is captured",
         RESUME,
-        "        if own.contains(n) || signal(b) || out.iter().any(|(m, ..)| m == n) {\n",
-        "        if own.contains(n) || out.iter().any(|(m, ..)| m == n) {\n",
+        "        if own.contains(&b) || signal(b) || out.iter().any(|(m, ..)| m == n) {\n",
+        "        if own.contains(&b) || out.iter().any(|(m, ..)| m == n) {\n",
     ),
     (
         "what the handler binds itself is captured",
         RESUME,
-        "        if own.contains(n) || signal(b) || out.iter().any(|(m, ..)| m == n) {\n",
+        "        if own.contains(&b) || signal(b) || out.iter().any(|(m, ..)| m == n) {\n",
         "        if signal(b) || out.iter().any(|(m, ..)| m == n) {\n",
+    ),
+    (
+        "a name the handler binds again is its own wherever it is written",
+        RESUME,
+        "        if own.contains(&b) || signal(b) ||",
+        "        if crate::resolve::local_bindings_from(body, lambda).contains(n) || signal(b) ||",
+    ),
+    (
+        "a path of the handler's own is carried",
+        RESUME,
+        "        if !lexical.binder(link).is_some_and(|b| own.contains(&b)) {\n",
+        "        if !lexical.binder(link).is_some_and(|b| false && own.contains(&b)) {\n",
+    ),
+    (
+        "what a host computes is asked of the handler's own name",
+        RESUME,
+        "        bound.is_some_and(|b| !own.contains(&b))\n",
+        "        bound.is_some_and(|b| true || !own.contains(&b))\n",
+    ),
+    (
+        "a listed handler is not told of what it reads before it binds the name",
+        CHECK,
+        "own.contains(&binder) || !reported",
+        "crate::resolve::local_bindings_from(body, lambda).contains(n) || !reported",
+    ),
+    (
+        "a function value's parameter is captured",
+        LEXICAL,
+        "                params.iter().for_each(|p| pattern(body, *p, &mut out));\n",
+        "                let _ = params;\n",
+    ),
+    (
+        "what an arm binds is captured",
+        LEXICAL,
+        "                arms.iter().for_each(|a| pattern(body, a.pat, &mut out));\n",
+        "                arms.iter().for_each(|a| drop(out.insert(Binder::Pattern(a.pat))));\n",
     ),
     (
         "the template does not carry what the manifest derived",
@@ -74,6 +112,10 @@ TESTS = [
         "cargo", "test", "--quiet", "--locked", "-p", "pw-core",
         "--test", "every_handler_is_resumable",
     ],
+    # A name that a handler binds again (amended 2027-01-01).
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "handlers"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "handler_captures"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "captured_members"],
 ]
 
 

@@ -460,6 +460,28 @@ public query Mixing(m: Mixed) -> Mixed {
     }
 }
 
+// ADR-0485: a result with nothing in one side, `{ $case: \"ok\" }` with no value.
+fn done(n: Int) -> Result<Unit, String> { if n % 3 == 0 { Err(\"no {n}\") } else { Ok(()) } }
+
+fn again(r: Result<Unit, String>) -> Result<Unit, String> {
+    match r {
+        Ok(nothing) => Ok(nothing),
+        Err(why) => Err(why),
+    }
+}
+
+public query Done(n: Int) -> Result<Unit, String> { done(n) }
+
+public query DoneTwice(n: Int) -> Result<Unit, String> {
+    done(n)?
+    let nothing = again(done(n + 1))?
+    Ok(nothing)
+}
+
+public query DoneEach(ns: List<Int>) -> List<Result<Unit, String>> { List.map(ns, n => again(done(n))) }
+
+public query NoReason(n: Int) -> Result<Int, Unit> { if n % 2 == 0 { Ok(n) } else { Err(()) } }
+
 // ADR-0062: generic records and sum types, a layout per instance in both.
 type Holder<T> = Holder { item: T, note: String }
 
@@ -742,6 +764,9 @@ fn canonical(v: &Val) -> serde_json::Value {
         // `{ $case: "ok", value }` and `{ $case: "err", value }` (ADR-0044).
         Val::Result(Ok(Some(x))) => json!({ "ok": canonical(x) }),
         Val::Result(Err(Some(e))) => json!({ "err": canonical(e) }),
+        // `()`, which is no value (ADR-0485).
+        Val::Result(Ok(None)) => json!({ "ok": null }),
+        Val::Result(Err(None)) => json!({ "err": null }),
         // A declared case, by its WIT name (ADR-0059).
         Val::Variant(case, Some(p)) => json!({ case: canonical(p) }),
         Val::Variant(case, None) => json!({ case: null }),

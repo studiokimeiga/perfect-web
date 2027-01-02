@@ -62,6 +62,7 @@ fn fence(n: u8, expected: Option<Session>, lifetimes: Lifetimes) -> Fence {
         hash: hash(n),
         lifetimes,
         expected,
+        until: None,
     }
 }
 

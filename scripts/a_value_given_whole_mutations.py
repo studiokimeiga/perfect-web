@@ -507,8 +507,9 @@ MUTANTS = [
     (
         "a page leaves its handlers all of what they read a part of",
         RESUME,
-        "            false => (path, e),\n",
-        "            false => (capture.clone(), *whole),\n",
+        "            read.insert(path, e);\n",
+        "            let whole = captured.iter().find(|(c, ..)| covers(c, &path));\n"
+        "            read.extend(whole.map(|(c, _, at)| (c.clone(), *at)));\n",
     ),
     (
         "a manifest does not say where in it the private value is",

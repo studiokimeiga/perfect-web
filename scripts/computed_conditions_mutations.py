@@ -169,6 +169,7 @@ NAMES = {
         "a_build_input_a_template_reads_is_no_hosts",
         "a_computed_attribute_is_a_value_the_host_sets",
         "a_member_an_imported_module_lacks_does_not_resolve",
+        "a_part_that_does_not_compile_fails_the_build",
         "a_value_the_template_computes_is_lifted_and_planned",
         "a_value_the_template_computes_performs_nothing",
         "a_view_composed_in_the_page_computes_from_the_pages_value",

@@ -134,3 +134,80 @@ fn a_transaction_given_to_a_function_value_is_refused() {
         "is given to `end`, a function value",
     );
 }
+
+/// **`tx.ended` runs `ended(tx)`** (ADR-0048). Until 2026-12-31 what ends a transaction, and what
+/// opens one, was counted of a call alone: a transaction read from `s.opened` and never ended
+/// passed, one ended by `tx.ended` and again by `tx.commit()` passed, and one ended by `tx.ended`
+/// alone was refused. Each is asked three ways, and told the same.
+#[test]
+fn a_member_read_opens_and_ends_as_its_call_does() {
+    const OPENS: &str = "type S = S { n: Int }\n\n\
+        fn opened(s: S) -> DatabaseTransaction\n    \
+        !{ database.transaction, resource.acquire<DatabaseTransaction> }\n{\n    \
+        let tx = Database.begin()\n    tx\n}\n\n\
+        fn ended(tx: DatabaseTransaction) -> Result<(), CartError>\n    \
+        !{ database.transaction, resource.release<DatabaseTransaction> }\n\
+        { Database.commit(tx) }\n\n\
+        fn seen(tx: DatabaseTransaction) -> Int !{} { 3 }\n\n";
+    let told = |body: &str| -> Vec<String> {
+        let src = command(body)
+            .replace("CartError }", "CartError, DatabaseTransaction }")
+            .replace("command c(flag: Bool)", &format!("{OPENS}command c(s: S)"));
+        let all = check_sources(&program(&src)).into_iter();
+        all.filter(|(n, _)| n == "t.pw")
+            .flat_map(|(_, found)| found)
+            .map(|d| format!("{} {}", d.code, d.message))
+            .collect()
+    };
+    let begun = "    let tx = Database.begin()\n";
+    for way in ["F(V)", "V.F", "V.F()"] {
+        let run = |f: &str, v: &str| way.replace('F', f).replace('V', v);
+        let (opened, ended) = (run("opened", "s"), run("ended", "tx"));
+        for (body, says) in [
+            (
+                format!("    let tx = {opened}\n    Ok(())"),
+                "`tx: DatabaseTransaction` is not consumed on every path",
+            ),
+            (
+                format!("    {opened}\n    Ok(())"),
+                "is acquired, and its statement drops it",
+            ),
+            (
+                format!("    let n = {}\n    Ok(())", run("seen", &opened)),
+                "which does not release it",
+            ),
+            (
+                format!("{begun}    let _a = {ended}\n    tx.commit()"),
+                "is released twice on one path",
+            ),
+            (
+                format!("{begun}    let _a = tx.commit()\n    {ended}"),
+                "is released twice on one path",
+            ),
+            (
+                format!("{begun}    if s.n > 1 {{\n Ok(())\n }} else {{\n {ended}\n }}"),
+                "is not consumed on every path",
+            ),
+            (
+                format!("{begun}    for i in [1, 2] {{\n let _a = {ended}\n }}\n    Ok(())"),
+                "inside a loop or a function value",
+            ),
+        ] {
+            let found = told(&body);
+            assert_eq!(found.len(), 1, "{body}: {found:#?}");
+            assert!(
+                found[0].starts_with("PW2005") && found[0].contains(says),
+                "{body}: {found:#?}"
+            );
+        }
+        for right in [
+            format!("    let tx = {opened}\n    {ended}"),
+            format!("    {}", run("ended", &opened)),
+            format!("{begun}    let _a = {ended}?\n    Ok(())"),
+            format!("{begun}    if s.n > 1 {{\n tx.commit()\n }} else {{\n {ended}\n }}"),
+            format!("{begun}    let _n = {}\n    {ended}", run("seen", "tx")),
+        ] {
+            assert_eq!(told(&right), Vec::<String>::new(), "{right}");
+        }
+    }
+}
