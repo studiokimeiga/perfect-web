@@ -36,6 +36,7 @@ pub mod check;
 pub mod codes;
 pub mod contexts;
 pub mod contract;
+pub(crate) mod controls;
 // Track `device-store` (ADR-0366): a value the reader's device keeps.
 pub mod device_store;
 pub mod diag;

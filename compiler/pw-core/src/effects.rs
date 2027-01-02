@@ -958,6 +958,10 @@ impl<'a> Inference<'a> {
         self.lexicals.get(&(unit, decl))
     }
 
+    pub(crate) fn sigs(&self) -> &'a Signatures {
+        self.sigs
+    }
+
     /// Which declaration a path names, from inside `unit`.
     ///
     /// `usize::MAX` means "no unit", which resolves nothing — the honest

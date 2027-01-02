@@ -892,7 +892,7 @@ fn a_public_table_refers_where_the_host_reads_it_as_a_table_no_one_owns() {
         .map(|(n, s)| (n.to_string(), s.to_string()))
         .collect(),
     );
-    let build = pw_core::build::build(&units).assert_ok("the program builds");
+    let build = pw_core::program::build(&units).assert_ok("the program builds");
     let manifest = pw_host::tables::Manifest::from_json(
         &serde_json::to_string(&build.tables).expect("serialize tables.json"),
     );

@@ -633,14 +633,22 @@ impl Walk<'_> {
                 keyword,
                 modifiers,
                 args,
+                block,
                 ..
-            } if matches!(keyword.as_str(), "query" | "subscription") => {
+            } if crate::hir::reads_a_declaration(keyword) => {
                 let (resource, args) = (modifiers.first().cloned(), args.clone());
+                let (keyword, block) = (keyword.clone(), *block);
                 if let Some(r) = resource {
                     self.name(&r, self.body.expr_span(id));
                 }
                 for a in args {
                     self.expr(a);
+                }
+                // `subscribe X(..) { scope component }`.
+                if let Some(b) = block {
+                    self.of_a_statement = Some(b);
+                    self.opens = Some(keyword);
+                    self.expr(b);
                 }
             }
             // `use key: T = acquire()` binds `key` for the statements after it,

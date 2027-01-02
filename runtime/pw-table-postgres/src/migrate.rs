@@ -1117,7 +1117,7 @@ source UpgradeData
                 });
             }
         }
-        let build = pw_core::build::build(&units);
+        let build = pw_core::program::build(&units);
         assert!(build.is_ok(), "{:?}", build.as_ref().err());
         let manifest = build.unwrap().tables;
         // Record a declared application schema just as the old adapter did,

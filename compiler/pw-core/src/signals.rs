@@ -52,7 +52,7 @@ pub fn check(
     hir: &Hir,
     sigs: &Signatures,
     at: usize,
-    captured: &BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     provision: &Provision,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -69,7 +69,7 @@ fn check_body(
     body: &Body,
     sigs: &Signatures,
     at: usize,
-    captured: &BTreeMap<crate::resolve::DefId, BTreeSet<String>>,
+    captured: &crate::resume::Captured,
     provision: &Provision,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -107,6 +107,9 @@ fn check_body(
         Vec::new()
     } else {
         crate::resume::captured_props(body, sigs.workspace(), at, captured)
+            .into_iter()
+            .map(|(e, tag, given, _)| (e, tag, given))
+            .collect()
     };
 
     // Each signal's binder, and each `let`'s, by its pattern: where it was
@@ -1103,7 +1106,7 @@ fn module_signals_named(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(Def
 }
 
 /// What a body provides: each `provide` of a module signal, by the signal.
-fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprId)> {
+pub(crate) fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprId)> {
     body.provides
         .iter()
         .filter_map(|id| {
@@ -1116,6 +1119,24 @@ fn provided_in(sigs: &Signatures, unit: usize, body: &Body) -> Vec<(DefId, ExprI
             module_signal(sigs, unit, n).map(|def| (def, *id))
         })
         .collect()
+}
+
+/// The view an element's tag names, where it names one, as the page is
+/// rendered: a type, a query or a function of the same name is another
+/// (ADR-0136). Until 2026-12-30 the first of any kind was asked, and a view
+/// called as one was followed by no rule here.
+pub(crate) fn view_named(sigs: &Signatures, unit: usize, tag: &str) -> Option<DefId> {
+    if !tag.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return None;
+    }
+    match sigs.workspace().resolve_in(unit, Namespace::Ui, tag) {
+        Resolution::Local(d) | Resolution::Imported { def: d, .. }
+            if sigs.kind_of(d) == Some(DeclKind::View) =>
+        {
+            Some(d)
+        }
+        _ => None,
+    }
 }
 
 /// **The views a body's markup uses**: each element naming one, the view,
@@ -1137,11 +1158,7 @@ pub(crate) fn composed(
     ) {
         match body.node(n) {
             Node::Element { tag, children, .. } => {
-                if tag.starts_with(|c: char| c.is_ascii_uppercase())
-                    && let Resolution::Local(d) | Resolution::Imported { def: d, .. } =
-                        sigs.workspace().resolve_in(unit, Namespace::Ui, tag)
-                    && sigs.kind_of(d) == Some(DeclKind::View)
-                {
+                if let Some(d) = view_named(sigs, unit, tag) {
                     out.push((n, d, tag.clone(), rows > 0));
                 }
                 for c in children {
@@ -1170,6 +1187,24 @@ pub(crate) fn composed(
         }
     }
     out
+}
+
+/// The views a body's markup uses inside an element that `holder` says is one
+/// to look in, and whether its `<slot />` is in one.
+pub(crate) fn used_in(
+    sigs: &Signatures,
+    unit: usize,
+    body: &Body,
+    holder: impl Fn(crate::hir::NodeId) -> bool,
+) -> (Vec<DefId>, bool) {
+    let (mut views, mut slot) = (Vec::new(), false);
+    for n in crate::controls::within(body, holder) {
+        if let Node::Element { tag, .. } = body.node(n) {
+            slot |= tag == "slot";
+            views.extend(view_named(sigs, unit, tag));
+        }
+    }
+    (views, slot)
 }
 
 /// **The rules on provided signals** (ADR-0144), over one body:

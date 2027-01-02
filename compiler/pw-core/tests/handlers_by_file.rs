@@ -56,7 +56,7 @@ fn two_pages_of_one_shape_in_two_files_keep_their_own_handlers() {
             src,
         })
         .collect();
-    let b = pw_core::build::build(&units).expect("builds");
+    let b = pw_core::program::build(&units).expect("builds");
 
     // Each page's event part names a module whose body adds that page's step.
     // Each step a literal, a number as an `Int` within ±2^53 is (ADR-0433).

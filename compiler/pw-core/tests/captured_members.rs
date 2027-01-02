@@ -70,11 +70,11 @@ fn beside(src: &str) -> Vec<(String, String)> {
     sources
 }
 
-/// What `pw check` tells of a program, the backend's refusals among it.
+/// What `pw check` tells of a program, the backend's refusals among it: one that
+/// names no declaration is told of the program's first file.
 fn told(src: &str) -> Vec<String> {
     let all = check_program_sources(&beside(src)).into_iter();
-    all.filter(|(name, _)| name == "t.pw")
-        .flat_map(|(_, found)| found)
+    all.flat_map(|(_, found)| found)
         .map(|d| format!("{} {}", d.code, d.message))
         .collect()
 }
@@ -531,12 +531,14 @@ fn what_a_member_gives_a_handler_is_held_to_the_pages_privacy() {
                 .replace("HERE", &press("add(keyed(it.key))")),
             "add(s.open)",
         ),
-        // In a view, where the value is a prop: its own button is asked.
+        // In a view, where the value is a prop: its own button is asked, and so is the page that
+        // gives it.
         ("<Sold s={town.shop} />".into(), "add(keyed(s.key))"),
     ] {
         let told = told(&page(&markup, sold));
         let private = told.iter().filter(|t| t.starts_with("PW5007"));
-        assert_eq!(private.count(), 1, "{markup} {sold}: {told:#?}");
+        let places = 1 + usize::from(markup.starts_with("<Sold"));
+        assert_eq!(private.count(), places, "{markup} {sold}: {told:#?}");
     }
     // A handler that holds the secret itself is told once, and not again of what it reads of it.
     let held = format!(

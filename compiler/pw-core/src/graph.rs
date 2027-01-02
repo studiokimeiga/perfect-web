@@ -840,7 +840,7 @@ fn a_query(
     else {
         return None;
     };
-    let asks = matches!(keyword.as_str(), "query" | "subscription");
+    let asks = crate::hir::reads_a_declaration(keyword);
     (modifiers.first().filter(|_| asks)).map(|name| (name.as_str(), args.as_slice()))
 }
 

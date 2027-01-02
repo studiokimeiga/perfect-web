@@ -36,7 +36,7 @@
 //! rather than copied — one analysis, or the two would agree until the day one
 //! of them changed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::boundary::{
     Blocked, Boundary, BoundaryContext, Crossing, Direction, Violation, can_cross,
@@ -49,18 +49,36 @@ use crate::privacy::Restriction;
 use crate::resolve::{DefId, Resolution, Workspace};
 use crate::signatures::Signatures;
 
+/// What a view's handlers take of each of its parameters they capture, by the
+/// view and the parameter's name.
+pub type Captured = BTreeMap<DefId, BTreeMap<String, Taken>>;
+
+/// What handlers take of one parameter into the document: the parts of it
+/// they read ([`capture_paths`]).
+#[derive(Debug, Clone, Default)]
+pub struct Taken {
+    /// What is in those parts.
+    holds: crate::privacy::Label,
+    /// The view does not say of what type one of them is.
+    unsaid: bool,
+}
+
 /// **The parameters of each view whose value a handler captures**
 /// (ADR-0136): a handler written in the view, or in a view it uses, that
 /// captures the parameter or a value read from it. A view composed into a
 /// page writes what its handlers capture into the page's document, so the
 /// page checks each such value where it gives it ([`captured_props`]).
-pub fn captured_params(hirs: &[&Hir], sigs: &Signatures) -> BTreeMap<DefId, BTreeSet<String>> {
+pub fn captured_params(
+    hirs: &[&Hir],
+    sigs: &Signatures,
+    summaries: &crate::labels::Summaries,
+) -> Captured {
     let mut out = BTreeMap::new();
     for (unit, hir) in hirs.iter().enumerate() {
         for (id, decl) in hir.all_decls() {
             if decl.kind == DeclKind::View {
                 let def = DefId { unit, decl: id.0 };
-                captured_by(hirs, sigs, def, &mut out, &mut Vec::new());
+                captured_by(hirs, sigs, summaries, def, &mut out, &mut Vec::new());
             }
         }
     }
@@ -70,36 +88,53 @@ pub fn captured_params(hirs: &[&Hir], sigs: &Signatures) -> BTreeMap<DefId, BTre
 fn captured_by(
     hirs: &[&Hir],
     sigs: &Signatures,
+    summaries: &crate::labels::Summaries,
     def: DefId,
-    memo: &mut BTreeMap<DefId, BTreeSet<String>>,
+    memo: &mut Captured,
     within: &mut Vec<DefId>,
-) -> BTreeSet<String> {
+) -> BTreeMap<String, Taken> {
     if let Some(found) = memo.get(&def) {
         return found.clone();
     }
     // A view that contains itself is refused (PW5020), and not followed.
     if within.contains(&def) {
-        return BTreeSet::new();
+        return BTreeMap::new();
     }
     let hir = hirs[def.unit];
     let decl = hir.decl(DeclId(def.decl));
     let Some(body) = decl.body.map(|b| hir.body(b)) else {
-        return BTreeSet::new();
+        return BTreeMap::new();
     };
     within.push(def);
     let lexical = Lexical::build(decl, body);
     let param = |e: ExprId| {
         param_of(&lexical, body, e).and_then(|i| decl.params.get(i).map(|p| p.name.clone()))
     };
-    let mut found = BTreeSet::new();
-    for lambda in handlers_in(body) {
-        for (_, _, e) in captures_of(body, &lexical, lambda) {
-            found.extend(param(e));
+    let mut found: BTreeMap<String, Taken> = BTreeMap::new();
+    let handlers = handlers_in(body);
+    if !handlers.is_empty() {
+        let id = DeclId(def.decl);
+        let imports = crate::labels::imported_modules(hir);
+        let labels = crate::labels::Labels::of_decl(sigs, hir, id, body, &imports, Some(summaries));
+        for lambda in handlers {
+            let reads = capture_reads(body, &lexical, lambda);
+            for (name, _, e) in captures_of(body, &lexical, lambda) {
+                let Some(param) = param(e) else { continue };
+                let taken = found.entry(param).or_default();
+                for (_, read) in reads.iter().filter(|(path, _)| covers(&name, path)) {
+                    taken.holds = taken.holds.join(&labels.all_of(body, *read));
+                    taken.unsaid |= labels.known(body, *read).key().is_none();
+                }
+            }
         }
     }
     for (e, used, _, given) in props_in(body, sigs.workspace(), def.unit) {
-        if captured_by(hirs, sigs, used, memo, within).contains(&given) {
-            found.extend(param(e));
+        if let Some(more) = captured_by(hirs, sigs, summaries, used, memo, within).get(&given)
+            && let Some(param) = param(e)
+        {
+            let taken = found.entry(param).or_default();
+            taken.holds = taken.holds.join(&more.holds);
+            taken.unsaid |= more.unsaid;
         }
     }
     within.pop();
@@ -170,18 +205,20 @@ pub(crate) fn props_in(
 }
 
 /// **The props in `body` whose value a composed view's handler captures**
-/// (ADR-0136): each one's expression, the view's name, and the parameter it
-/// gives.
+/// (ADR-0136): each one's expression, the view's name, the parameter it
+/// gives, and what the handler takes of it.
 pub(crate) fn captured_props(
     body: &crate::hir::Body,
     ws: &Workspace,
     at: usize,
-    captured: &BTreeMap<DefId, BTreeSet<String>>,
-) -> Vec<(ExprId, String, String)> {
+    captured: &Captured,
+) -> Vec<(ExprId, String, String, Taken)> {
     props_in(body, ws, at)
         .into_iter()
-        .filter(|(_, def, _, given)| captured.get(def).is_some_and(|c| c.contains(given)))
-        .map(|(e, _, tag, given)| (e, tag, given))
+        .filter_map(|(e, def, tag, given)| {
+            let taken = captured.get(&def)?.get(&given)?.clone();
+            Some((e, tag, given, taken))
+        })
         .collect()
 }
 
@@ -548,7 +585,7 @@ pub fn check(
     facts: &crate::boundary::TypeFacts,
     // Which parameters each view's handlers capture, and which file this is
     // (ADR-0136).
-    captured: &BTreeMap<DefId, BTreeSet<String>>,
+    captured: &Captured,
     unit: usize,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -652,38 +689,43 @@ pub fn check(
             // `boundary.rs` now; what is left here is which message each
             // verdict earns, which is what makes this a policy rather than a
             // second analysis.
-            //
-            // **What it reads of them is asked too**, `shop.open` of `shop` (ADR-0217): a host
-            // computes it, and the element holds what it gives, whose label can be more than
-            // the capture's own.
-            let held = captures_of(body, types.lexical(), lambda);
-            let reads = capture_paths(body, types.lexical(), lambda).into_iter();
-            let reads = reads.filter(|path| !held.iter().any(|(name, ..)| name == path));
-            let reads = reads.filter_map(|path| {
-                let e = capture_read(body, types.lexical(), lambda, &path)?;
-                Some((path, body.expr_span(e), e))
-            });
-            let mut told: Vec<String> = Vec::new();
-            for (name, span, expr) in held.iter().cloned().chain(reads) {
-                if told.iter().any(|t| covers(t, &name)) {
-                    continue;
-                }
-                let before = out.len();
+            let reads = capture_reads(body, types.lexical(), lambda);
+            for (name, span, expr) in captures_of(body, types.lexical(), lambda) {
                 let ty = types.of(body, expr);
+                // What it reads of it is written there, and what is in that.
+                let read = reads.iter().filter(|(path, _)| covers(&name, path));
+                let read: Vec<_> = read
+                    .map(|(path, e)| (path, labels.all_of(body, *e), labels.known(body, *e)))
+                    .collect();
+                let own = labels.label(body, expr);
+                let held = read
+                    .iter()
+                    .fold(own.clone(), |l, (_, held, _)| l.join(held));
                 let verdict = can_cross(
                     &facts.profile(ty.as_ref()),
                     &BoundaryContext {
                         boundary: Boundary::Resume,
                         direction: Direction::Outbound,
-                        label: written_by_its_device(labels.label(body, expr)),
+                        label: written_by_its_device(held),
                         destination: destination.clone(),
                     },
                 );
+                // Where in it that is.
+                let within = |r: &Restriction| {
+                    let path = read.iter().find_map(|(path, held, ty)| {
+                        let inside = sigs.found_in(ty, r);
+                        let of = held.restrictions().any(|h| h == r);
+                        of.then(|| [vec![path.to_string()], inside].concat().join("."))
+                    });
+                    path.filter(|_| !own.restrictions().any(|o| o == r))
+                        .unwrap_or_else(|| name.clone())
+                };
                 match verdict {
                     Crossing::Violation(Violation::Resource { ty, producer }) => {
                         out.push(unserializable(decl, &name, &ty, &producer, span, &at));
                     }
                     Crossing::Violation(Violation::Private { restriction }) => {
+                        let name = within(&restriction);
                         out.push(private_value(decl, &name, &restriction, span, &at));
                     }
                     Crossing::Violation(Violation::Function { ty }) => {
@@ -700,9 +742,6 @@ pub fn check(
                     // schema-hash explanation this boundary needs.
                     Crossing::Blocked(Blocked::UndeterminedSchema) | Crossing::Proven => {}
                 }
-                if out.len() > before {
-                    told.push(name);
-                }
             }
         }
 
@@ -712,14 +751,18 @@ pub fn check(
         // boundary. Its type is the view's to check, where its handler is
         // written; whose value it is, and so whether this document may hold
         // it, is decided here, where it is given.
-        for (e, tag, given) in props {
+        for (e, tag, given, taken) in props {
             let ty = types.of(body, e);
+            let mut held = labels.label(body, e).join(&taken.holds);
+            if taken.unsaid {
+                held = held.join(&labels.inside(body, e));
+            }
             let verdict = can_cross(
                 &facts.profile(ty.as_ref()),
                 &BoundaryContext {
                     boundary: Boundary::Resume,
                     direction: Direction::Outbound,
-                    label: labels.label(body, e),
+                    label: held,
                     destination: destination.clone(),
                 },
             );
@@ -743,26 +786,6 @@ pub fn check(
             out.push(d);
         }
     }
-}
-
-/// The values inside `resumable(captures = { a, b.c })`.
-///
-/// Returns the expression as well as its name, because what is captured may be
-/// a chain — and it is the chain's type and label that decide, not the root
-/// binding's.
-/// The names a `resumable(captures = { .. })` descriptor captures, in the
-/// order written. The same walk the capture schema is built from, so the
-/// values a document carries and the schema its manifest names cannot list
-/// different captures.
-pub(crate) fn capture_names(
-    body: &crate::hir::Body,
-    lexical: &crate::lexical::Lexical,
-    lambda: ExprId,
-) -> Vec<String> {
-    captures_of(body, lexical, lambda)
-        .into_iter()
-        .map(|(name, _, _)| name)
-        .collect()
 }
 
 /// **What a handler reads of its captures**, as field paths: `item.id` in
@@ -794,12 +817,22 @@ pub(crate) fn capture_paths(
     lexical: &crate::lexical::Lexical,
     lambda: ExprId,
 ) -> Vec<String> {
+    let reads = capture_reads(body, lexical, lambda).into_iter();
+    reads.map(|(path, _)| path).collect()
+}
+
+/// [`capture_paths`], each with the expression that reads it.
+fn capture_reads(
+    body: &crate::hir::Body,
+    lexical: &crate::lexical::Lexical,
+    lambda: ExprId,
+) -> Vec<(String, ExprId)> {
     let Expr::Lambda { body: inner, .. } = body.expr(lambda) else {
         return Vec::new();
     };
-    let captured = capture_names(body, lexical, lambda);
+    let captured = captures_of(body, lexical, lambda);
     let own = crate::lexical::made_in(body, lambda);
-    let mut read = std::collections::BTreeSet::new();
+    let mut read = BTreeMap::new();
     let mut inner_links = std::collections::BTreeSet::new();
     for e in body.walk_from(*inner) {
         if inner_links.contains(&e) {
@@ -816,7 +849,7 @@ pub(crate) fn capture_paths(
         let Some(path) = field_chain(body, e) else {
             continue;
         };
-        if !captured.iter().any(|c| covers(c, &path)) {
+        if !captured.iter().any(|(c, ..)| covers(c, &path)) {
             continue;
         }
         let mut link = e;
@@ -825,13 +858,13 @@ pub(crate) fn capture_paths(
             link = *base;
         }
         if !lexical.binder(link).is_some_and(|b| own.contains(&b)) {
-            read.insert(path);
+            read.insert(path, e);
         }
     }
     // A path under another one is already carried by it.
     read.iter()
-        .filter(|p| !read.iter().any(|q| q != *p && covers(q, p)))
-        .cloned()
+        .filter(|(p, _)| !read.keys().any(|q| q != *p && covers(q, p)))
+        .map(|(p, e)| (p.clone(), *e))
         .collect()
 }
 

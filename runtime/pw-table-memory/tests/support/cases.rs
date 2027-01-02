@@ -95,6 +95,6 @@ fn case_migration_program(add:bool,released:Option<&pw_core::tables::Schema>)->P
     let source="module EvolvingData\nimport Evolving\nsource EvolvingData\n    holds Evolving\n    transactions serializable\n    reads strong\n    changes none\n    sets one_call\n";
     let app="module owned.app\nimport Evolving\npublic query Every() -> List<Evolving.Row>\n    freshness 0.seconds\n    consistency snapshot\n    cache shared\n    concurrency one_per_key\n    on_key_change cancel\n    timeout 2.seconds\n{ Evolving.all() }\ncommand Save(row:Evolving.Row)->()\n    requires Anyone\n    transaction serializable\n    invalidates Every()\n{ Evolving.put(row) }\n";
     let units=units_of(vec![("Evolving.pw".into(),table),("EvolvingData.pw".into(),source.into()),("app.pw".into(),app.into())]);
-    let tables=pw_core::build::build_with(&units,released).expect("released case successor builds").tables;
+    let tables=pw_core::program::validate_with(&units,released).into_build().expect("released case successor builds").tables;
     let mut program=from_units(units);program.tables=tables;program
 }

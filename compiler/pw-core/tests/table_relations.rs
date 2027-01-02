@@ -153,7 +153,7 @@ fn relation_windows_compile_real_owned_shared_and_group_components_with_dual_gra
             got.iter().all(|(_, d)| d.is_empty()),
             "relation checks: {got:#?}"
         );
-        let build = pw_core::build::build(&units(&files));
+        let build = pw_core::program::build(&units(&files));
         assert!(build.is_ok(), "relation build: {:?}", build.as_ref().err());
         let build = build.unwrap();
         let json = serde_json::to_value(&build.tables).unwrap();
@@ -354,7 +354,7 @@ fn reader_only_relations_keep_the_existing_empty_set_exception() {
             "key reader, author, edge",
         )
         .replace("on to, topic, author", "on to, author");
-    let build = pw_core::build::build(&units(&files(&links, ROOTS, DATA)));
+    let build = pw_core::program::build(&units(&files(&links, ROOTS, DATA)));
     assert!(build.is_ok(), "reader-only: {:?}", build.as_ref().err());
     let build = build.unwrap();
     let table = build
@@ -479,7 +479,7 @@ fn relation_owner_formals_do_not_alias_the_list_or_bound() {
         let links = (LINKS.to_string() + QUERIES)
             .replace("reader", owner)
             .replace("Reader", &pascal);
-        let build = pw_core::build::build(&units(&files(&links, ROOTS, DATA)));
+        let build = pw_core::program::build(&units(&files(&links, ROOTS, DATA)));
         assert!(build.is_ok(), "owner {owner}: {:?}", build.as_ref().err());
         let build = build.unwrap();
         for name in ["Links.Mine", "Links.Several"] {

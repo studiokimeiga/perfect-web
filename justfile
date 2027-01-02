@@ -1786,6 +1786,46 @@ e14-label-fixed-point:
      } > docs/evidence/E14/label-fixed-point.txt
     @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/label-fixed-point.txt
 
+# What a page passes, shows or keeps in a signal carries its label. The
+# regression tests and a mutant per piece of the decision.
+e14-labels-across-views:
+    @{ echo "What a page passes, shows or keeps in a signal carries its label"; echo; \
+       echo "produced by: just e14-labels-across-views"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== regression tests (compiler/pw-core/tests/labels_across_views.rs)"; echo; \
+       cargo test --locked -p pw-core --test labels_across_views 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/labels_across_views_mutations.py), part 1 of 2"; echo; \
+       python3 scripts/labels_across_views_mutations.py --part 1/2; \
+     } > docs/evidence/E14/labels-across-views.txt
+    @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/labels-across-views.txt
+
+# Part 2 of 2 of the same mutation controls (`e14-labels-across-views` runs the
+# tests and part 1), after a baseline of its own.
+e14-labels-across-views-2:
+    @{ echo "What a page passes, shows or keeps in a signal carries its label: mutation controls, part 2 of 2"; echo; \
+       echo "produced by: just e14-labels-across-views-2"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== mutation controls (scripts/labels_across_views_mutations.py), part 2 of 2"; echo; \
+       python3 scripts/labels_across_views_mutations.py --part 2/2; \
+     } > docs/evidence/E14/labels-across-views-2.txt
+    @grep -E "^baseline|mutants killed" docs/evidence/E14/labels-across-views-2.txt
+
+# A value given whole gives what is in it, and `subscribe X(..)` is one read
+# with `subscription X(..)`. The regression tests and a mutant per piece.
+e14-a-value-given-whole:
+    @{ echo "A value given whole gives what is in it"; echo; \
+       echo "produced by: just e14-a-value-given-whole"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== regression tests (compiler/pw-core/tests: a_value_given_whole.rs, subscribe_reads_what_it_names.rs)"; echo; \
+       cargo test --locked -p pw-core --test a_value_given_whole --test subscribe_reads_what_it_names 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== mutation controls (scripts/a_value_given_whole_mutations.py)"; echo; \
+       python3 scripts/a_value_given_whole_mutations.py; \
+     } > docs/evidence/E14/a-value-given-whole.txt
+    @grep -E "^test result|mutants killed|^---- |panicked at" docs/evidence/E14/a-value-given-whole.txt
+
 # Its suite runs on the build it makes first, as every recipe's does (track
 # evidence-integrity: it ran on whatever a worktree or a shard had built).
 # ADR-0132: the browser's resume decision knows what the build compiled.
@@ -1806,6 +1846,17 @@ e14-resume-gate:
        python3 scripts/resume_gate_mutations.py; \
      } > docs/evidence/E14/resume-gate.txt
     @grep -E "^test result|passed|failed|mutants killed|^---- |panicked at" docs/evidence/E14/resume-gate.txt
+
+# Each test that builds a program hears that the build was refused, but for
+# those that ask for the refusal.
+e14-blind-builds:
+    @{ echo "Each test that builds a program hears that the build was refused"; echo; \
+       echo "produced by: just e14-blind-builds"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       python3 scripts/blind_builds_mutations.py; \
+     } > docs/evidence/E14/blind-builds.txt
+    @grep -E "tests build a program|^  [A-Z]|mutants killed|^FAIL" docs/evidence/E14/blind-builds.txt
 
 # Its suite runs on the build it makes first (track evidence-integrity: it
 # ran on whatever a worktree or a shard had built).

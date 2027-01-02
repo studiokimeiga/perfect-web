@@ -46,8 +46,8 @@ MUTANTS = [
     (
         "the summary pass stops after one step",
         CHECK,
-        "        if next == out {\n            return out;\n        }\n",
-        "        if next == out || true {\n            return next;\n        }\n",
+        "        if next != out {\n            out = next;\n            continue;\n        }\n",
+        "        if next != out {\n            out = next;\n        }\n",
     ),
     (
         "an `if`'s value does not carry its condition",

@@ -2,6 +2,9 @@
 
 Date: 2026-12-30. Status: accepted. Follows ADR-0474, and ends the limit it calls its first
 follow-up. Amends ADR-0118 (what PW5101 asks) and ADR-0128 (what a shared cache is told of).
+Amended by
+[An organization in a key stands for itself alone](ADR-XXXX-an-organization-in-a-key-stands-for-itself-alone.md):
+a host's `!{ session }` is read as `!{ session.read }`.
 Milestone: E14 (charter §7.8, §14 M6).
 
 ## Context

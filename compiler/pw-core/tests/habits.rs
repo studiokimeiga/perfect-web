@@ -55,11 +55,16 @@ fn refusals(files: &[(&str, &str)]) -> Vec<Refusal> {
     // A program's module of a platform's name stands in its place.
     all.retain(|(n, _)| !files.iter().any(|(o, _)| o == n));
     all.extend(files.iter().map(|(n, s)| (n.to_string(), s.to_string())));
-    let (_, mut found) = validate_sources(&all)
-        .diagnostics
-        .into_iter()
-        .find(|(n, _)| n == "Home.pw")
-        .expect("the file is reported");
+    // What is told of the library is told of no habit, and would go unheard: a build
+    // that is refused for a part of it is told there.
+    let (mut pages, others): (Vec<_>, Vec<_>) =
+        (validate_sources(&all).diagnostics.into_iter()).partition(|(n, _)| n == "Home.pw");
+    let of_the_librarys: Vec<_> = (others.iter())
+        .filter(|(n, _)| !files.iter().any(|(own, _)| own == n))
+        .flat_map(|(n, ds)| ds.iter().map(move |d| format!("{n}: {}", d.message)))
+        .collect();
+    assert_eq!(of_the_librarys, Vec::<String>::new());
+    let (_, mut found) = pages.pop().expect("the file is reported");
     found.sort_by_key(|d| d.primary_span.start);
     let page = files.iter().find(|(n, _)| *n == "Home.pw");
     let src = page.expect("the page").1;

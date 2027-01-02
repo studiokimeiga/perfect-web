@@ -826,6 +826,26 @@ fn the_c30_texts_change_no_key_and_check_clean() {
     }
 }
 
+/// **C41: a subscription that is subscribed to is declared**
+/// (`docs/CORPUS.md` §C41). R-028 named one that nothing declares, and
+/// `subscribe` was not asked. Its old text is refused for the defect it is
+/// about, as it was, and for that.
+#[test]
+fn the_c41_text_is_refused_for_its_defect_and_for_the_name() {
+    let name = "R-028-subscription-outlives-component-scope.pw";
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/history/C41");
+    let src = std::fs::read_to_string(root.join(name)).expect(name);
+    let found: Vec<&'static str> = check_sources(&c8_program(name, &src))
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .expect("the C41 text was actually checked")
+        .1
+        .iter()
+        .map(|d| d.symbol())
+        .collect();
+    assert_eq!(found, ["unresolved_name", "scope_outlives_owner"]);
+}
+
 /// A C8 fixture's program: the library, the accepted modules it imports, and
 /// the fixture. The same assembly `checking_source.rs` uses for the current
 /// rejected corpus, so the old and new texts are asked one question.

@@ -1138,7 +1138,7 @@ pub fn storage(value: &str) -> Option<(&str, Option<&str>)> {
 pub fn read_in(statement: &str) -> &'static [&'static str] {
     match statement {
         "resource" => &["scope", "acquire", "release"],
-        "observe" | "subscribe" => &["scope"],
+        "observe" | "subscribe" | "subscription" => &["scope"],
         "subtree" => &["intrinsic_height"],
         "animate" => &["respects"],
         "unsafe.lifecycle" => &["on_mount", "on_unmount"],

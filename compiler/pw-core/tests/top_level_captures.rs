@@ -59,7 +59,7 @@ fn store(keep: bool) -> Vec<Unit> {
 
 /// The cart page's planned captures, and its speculation's regions and module.
 fn cart_page(keep: bool) -> (Vec<u32>, Vec<u32>, String) {
-    let build = pw_core::build::build(&store(keep)).expect("builds");
+    let build = pw_core::program::build(&store(keep)).expect("builds");
     let plan = build
         .pages
         .into_iter()

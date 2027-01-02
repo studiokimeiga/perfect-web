@@ -86,8 +86,8 @@ MUTANTS = [
     (
         "what a declaration reads, and the cause named, is a local's namesake",
         CHECK,
-        "        Expr::Call { callee, .. } => body.declared_path(*callee)?,\n",
-        "        Expr::Call { callee, .. } => path_of(body, *callee),\n",
+        "            Expr::Name(_) if body.is_local(id) => continue,\n",
+        "",
     ),
     (
         "a page's names are not around its markup",

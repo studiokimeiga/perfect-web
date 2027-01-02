@@ -240,7 +240,7 @@ impl<'a> Types<'a> {
             else {
                 continue;
             };
-            if !matches!(keyword.as_str(), "query" | "subscription") {
+            if !crate::hir::reads_a_declaration(keyword) {
                 continue;
             }
             let Some(result) = modifiers
@@ -507,16 +507,7 @@ impl<'a> Types<'a> {
     /// names by its own name. `None` for one with a hole, a value of any
     /// type, or a type parameter, none of which a resolved type holds.
     fn resolved_from(&self, t: &Ty, span: crate::hir::Span) -> Option<ResolvedType> {
-        let key = t.key()?;
-        ResolvedType::inferred(
-            &key,
-            &|def| {
-                self.sigs
-                    .path_of(def)
-                    .map(|p| p.rsplit('.').next().unwrap_or(p).to_string())
-            },
-            &span,
-        )
+        self.sigs.resolved(t, &span)
     }
 
     /// **Does `t` name a type parameter no declaration in scope here binds**
@@ -566,7 +557,7 @@ impl<'a> Types<'a> {
                 // `query Menu(..)` names a declaration.
                 Expr::Keyword {
                     keyword, modifiers, ..
-                } if matches!(keyword.as_str(), "query" | "subscription") => {
+                } if crate::hir::reads_a_declaration(keyword) => {
                     if let Some(sig) = modifiers.first().and_then(|m| self.by_path(m)) {
                         return sig.result().filter(|t| !self.unsolved(t)).cloned();
                     }
@@ -682,6 +673,19 @@ impl<'a> Types<'a> {
         }
     }
 
+    /// **What is known of the type of `id`**, where [`Types::of`] says only
+    /// one known whole: `Ok(c)` is a `Result<Creds, _>`, and in a function of
+    /// `T` a `Two<Creds, T>` is that.
+    pub(crate) fn known(&self, body: &Body, id: ExprId) -> Ty {
+        let whole = self.of(body, id);
+        whole.map_or_else(|| self.solved.expr(id).clone(), |t| Ty::of(&t))
+    }
+
+    /// Is `binder` a declaration whose type parameters are in scope here?
+    pub(crate) fn binds(&self, binder: DefId) -> bool {
+        self.own.contains(&binder)
+    }
+
     /// **What the declarations say `id` is**, by this module's own rules: a
     /// call's declared result, as declared, a callee's type parameters
     /// included, which [`Types::of`] reads as unsolved.
@@ -702,6 +706,12 @@ impl<'a> Types<'a> {
             }
             Expr::Call { callee, .. } => {
                 let sig = self.callee(body, *callee)?;
+                // `s.load()`, where a field holds the function: what `s.load`
+                // is, and the call is what calling that gives, which the
+                // solver says. Until 2027-01-01 it was typed as the function.
+                if sig.is_field() {
+                    return None;
+                }
                 let result = sig.result()?;
                 // Even when this callee is the enclosing declaration (or
                 // this function itself), its parameters are instantiated at

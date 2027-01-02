@@ -8,9 +8,9 @@
 //! R-014, each of which `pw check` refuses. One checker runs them now, for
 //! the command, the build and every test that asks `check_sources`.
 
-use pw_core::build::build;
 use pw_core::check::{Unit, check_sources};
 use pw_core::lower::lower_file;
+use pw_core::program::build;
 use pw_syntax::parse_tree;
 
 /// The library every corpus program is checked against, and one file.

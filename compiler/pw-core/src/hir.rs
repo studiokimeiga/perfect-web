@@ -879,6 +879,17 @@ impl Body {
         out
     }
 
+    /// The roots of each piece of markup in the body.
+    pub fn markup(&self) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        for id in self.walk() {
+            if let Expr::Template { roots, .. } = self.expr(id) {
+                out.extend(roots);
+            }
+        }
+        out
+    }
+
     pub fn pat_span(&self, id: PatternId) -> Span {
         self.pats
             .span_at(id.index())
@@ -1097,6 +1108,16 @@ pub struct FieldInit {
     /// of its own for it.
     pub value: ExprId,
     pub span: Span,
+}
+
+/// **Does a statement of this keyword read the declaration it names?**
+/// `query X(..)`, and `subscription X(..)` or `subscribe X(..)`, which are one
+/// read: each gives `X` its arguments, and is its value. Asked here, once.
+/// Until 2026-12-30 each reader listed them, and none listed all three: an
+/// unknown name passed as `subscribe X(..)`, and a session's value reached a
+/// shared cache through `subscription X(..)`.
+pub fn reads_a_declaration(keyword: &str) -> bool {
+    matches!(keyword, "query" | "subscription" | "subscribe")
 }
 
 #[derive(Debug, Clone)]
