@@ -1,0 +1,7 @@
+// `zq`, or `Empty`.
+module t
+
+type Shape = Empty | Square
+type Ring = Empty | Loop
+
+fn f(zq: Int) -> Int !{} { zq }

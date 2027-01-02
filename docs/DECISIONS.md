@@ -3892,3 +3892,17 @@ one to a view, and a handler that captures one is given it by the document.
 compile. `()` in a result is no payload now, everywhere a result is: in a component and its
 JavaScript, in a page's `{:Ok(_)}`, in what a handler captures and sends, and in an `expect`.
 - `Option<Unit>` has no component form and still does not compile. Amends ADR-0042 and ADR-0465.
+
+**2027-01-01 — a name is asked what it means.**
+
+[ADR-0486](DECISIONS/ADR-0486-a-name-is-asked-what-it-means.md):
+What an author called a local could change what the program did: a query keyed by `let shop`
+was asked for the page's parameter `shop`. A body knows which of its names are locals, and
+each analysis asks it.
+- What is declared inside a declaration is named inside it alone (PW0021).
+- A page holds each of its values under a name of its own, and its view reads none that the
+  page computes in a `let` (PW5058).
+- The dependency graph names a parameter in a key, and says of a local what it is made of, or `_`.
+- A function that a handler calls reads no signal of the page.
+- A test renames the locals of whole programs and asks that nothing else change, and a script
+  makes each place that asks answer wrongly. Completes ADR-0063, ADR-0066 and ADR-0310.

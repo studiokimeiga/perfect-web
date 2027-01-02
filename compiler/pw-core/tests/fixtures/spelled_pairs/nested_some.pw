@@ -1,0 +1,31 @@
+// `zq`, or `Some`.
+// PW6601 `t.add`: did not lower: the backend does not lower a local member used as a callable yet: this callable value needs receiver lowering
+module t
+
+opaque type Key = String
+type Status = Placed | Sent
+type Shape = Circle(Int) | Square
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+{
+    Ok(outer(k, (x) => None))
+}
+
+fn outer(k: Int, zq: fn(Int) -> Option<Int>) -> Int !{} {
+    fn inner(m: Int) -> Option<Int> !{} { zq(m) }
+    let r = inner(k)
+    k
+}
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { match add(n) { Ok(_) => { n = 2 } Err(_) => { n = 3 } } }}>{n}</button>
+        </main>
+    }
+}

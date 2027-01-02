@@ -149,6 +149,9 @@ pub struct Module {
     pub unit: UnitId,
     /// Declarations this module defines, keyed by namespace and name.
     pub defines: BTreeMap<(Namespace, String), DefId>,
+    /// **Those of them written inside another**, each with the one around it. Only what is
+    /// inside that one names it (`crate::nested`), and no other module does (ADR-0066).
+    pub inside: BTreeMap<DefId, DefId>,
     /// Modules it imports, and the names taken from each.
     pub imports: Vec<Import>,
 }
@@ -315,8 +318,15 @@ impl Workspace {
             }
 
             let mut defines: BTreeMap<(Namespace, String), DefId> = BTreeMap::new();
+            let mut inside = BTreeMap::new();
             let mut imports = Vec::new();
             for (id, decl) in hir.all_decls() {
+                let this = DefId { unit, decl: id.0 };
+                inside.extend(
+                    decl.children
+                        .iter()
+                        .map(|c| (DefId { unit, decl: c.0 }, this)),
+                );
                 if decl.kind == DeclKind::Import {
                     imports.push(Import {
                         module: decl.name.clone(),
@@ -331,7 +341,7 @@ impl Workspace {
                 if decl.name.is_empty() {
                     continue;
                 }
-                let def = DefId { unit, decl: id.0 };
+                let def = this;
                 // **`private` is not importable, and says nothing more**
                 // (ADR-0324). A declaration that holds data says whose with
                 // `user`, `session` or `public`. Until 2026-10-12 `private`
@@ -390,6 +400,7 @@ impl Workspace {
                 name,
                 unit,
                 defines,
+                inside,
                 imports,
             });
         }
@@ -559,8 +570,8 @@ impl Workspace {
                 if by_name != named || (!by_name && !imp.names.is_empty()) {
                     continue;
                 }
-                if let Some(def) = self.modules[t].defines.get(&key) {
-                    hits.push((imp.module.clone(), *def));
+                if let Some(def) = self.modules[t].gives(&key) {
+                    hits.push((imp.module.clone(), def));
                 }
             }
             if !hits.is_empty() {
@@ -585,8 +596,8 @@ impl Workspace {
         {
             for &i in exporters {
                 let m = &self.modules[i];
-                if let Some(def) = m.defines.get(&key) {
-                    hits.push((m.name.clone(), *def));
+                if let Some(def) = m.gives(&key) {
+                    hits.push((m.name.clone(), def));
                 }
             }
         }
@@ -650,7 +661,7 @@ impl Workspace {
         let Some(target) = self.visible_module(unit, head) else {
             return Resolution::Unresolved;
         };
-        match target.defines.get(&(ns, member.to_string())).copied() {
+        match target.gives(&(ns, member.to_string())) {
             Some(def) => Resolution::Imported {
                 def,
                 from: head.to_string(),
@@ -697,6 +708,7 @@ impl Workspace {
             };
             for ((ns, name), def) in &from.defines {
                 if *ns == Namespace::Type
+                    && !from.inside.contains_key(def)
                     && (import.names.is_empty() || import.names.contains(name))
                 {
                     out.push(*def);
@@ -708,12 +720,19 @@ impl Workspace {
 }
 
 impl Module {
+    /// What the module gives another under `key`: a declaration of its own, and none that is
+    /// written inside one.
+    fn gives(&self, key: &(Namespace, String)) -> Option<DefId> {
+        let def = self.defines.get(key)?;
+        (!self.inside.contains_key(def)).then_some(*def)
+    }
+
     /// The first namespace that defines `name`. Used by imports, which name a
     /// symbol without saying which namespace they mean.
     pub fn lookup_any(&self, name: &str) -> Option<DefId> {
         Namespace::ALL
             .into_iter()
-            .find_map(|ns| self.defines.get(&(ns, name.to_string())).copied())
+            .find_map(|ns| self.gives(&(ns, name.to_string())))
     }
 }
 

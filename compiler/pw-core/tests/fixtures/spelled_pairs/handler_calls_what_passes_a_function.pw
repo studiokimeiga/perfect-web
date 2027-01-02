@@ -1,0 +1,28 @@
+// `zq`, or `twice`.
+module handler_calls_what_passes_a_function
+
+import List
+
+public query Count() -> Int
+    freshness 5.minutes
+    cache shared
+{
+    100
+}
+
+fn twice(a: Int) -> Int !{} { a * 2 }
+
+fn all(xs: List<Int>) -> List<Int> !{} { List.map(xs, twice) }
+
+page Home() {
+    route "/"
+    let zq = query Count()
+    signal sent: Int = 0
+    view {
+        <title>t</title>
+        <main>
+            <p>{sent}</p>
+            <button type="button" on:press={() => sent = zq + List.length(all([1, 2]))}>send</button>
+        </main>
+    }
+}

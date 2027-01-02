@@ -140,10 +140,17 @@ fn artifact_of(
     };
     // The captures this body reads, in the order the attribute declared them —
     // order comes from the declaration because a schema is a shape, not a
-    // usage trace.
+    // usage trace. What the handler binds itself is no capture, however it is spelled.
+    let own = crate::lexical::made_in(body, lambda);
+    let its_own = |e: &ExprId| {
+        let root = crate::lexical::path_root(body, *e);
+        root.and_then(|r| types.lexical().binder(r))
+            .is_some_and(|b| own.contains(&b))
+    };
     let mentioned: Vec<String> = body
         .walk_from(*inner)
         .into_iter()
+        .filter(|e| !its_own(e))
         .flat_map(|e| match body.expr(e) {
             Expr::Name(n) => vec![n.clone()],
             Expr::Field { .. } => vec![crate::infer::path_of(body, e)],

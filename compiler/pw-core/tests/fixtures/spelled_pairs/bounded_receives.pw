@@ -1,0 +1,14 @@
+// `zq`, or `row`.
+// PW0405 `zq.hours` reads `Row` once for each element of `rows` its key `zq` comes from `zq`, the element `List.map` passes; one read per r
+module t
+
+import List
+
+type Row = Row { id: Int }
+
+fn hours(r: Row) -> Int !{ database.read<Row> }
+    host "nm:data/items#hours"
+
+fn all(rows: List<Row>) -> List<Int> !{ database.read<Row> } {
+    List.map(rows, (zq) => zq.hours())
+}

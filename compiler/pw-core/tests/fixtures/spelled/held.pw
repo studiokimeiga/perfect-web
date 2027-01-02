@@ -1,0 +1,35 @@
+module spelled.held
+
+import List
+
+type Handle = Handle { id: Int }
+
+fn grabbed(n: Int) -> Result<Handle, String> !{} { Ok(Handle { id: n }) }
+
+fn closed(held: Handle) -> Int !{} { held.id }
+
+fn nested(n: Int) -> Int !{} {
+    let base = n + 1
+    let step = 2
+    fn inner(m: Int) -> Int !{} {
+        let twice = m * 2
+        let all = List.map([twice, m], (each) => each + 1)
+        List.fold(all, 0, (so_far, one) => so_far + one)
+    }
+    inner(base) + step
+}
+
+component Held(size: Int) {
+    placement browser
+
+    resource thing when true {
+        scope component
+        acquire { grabbed(size) }
+        release(got) {
+            let last = got
+            closed(last)
+        }
+    }
+
+    view { <p>{nested(size)}</p> }
+}

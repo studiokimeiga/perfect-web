@@ -1,0 +1,32 @@
+// `zq`, or `shared`.
+module t
+
+import log
+import context.{ current_session }
+import capability.{ Public, Session, SessionId }
+
+signal shared: String
+
+session query Me(reader: Session<SessionId>) -> String
+    cache private
+    key   reader
+{ "me" }
+
+fn ship(x: String) -> () !{ log<Public> } { log.public(x) }
+
+session view Pick(x: String) {
+    signal zq: String = "a"
+    <p><b>{zq}</b><button type="button" on:press={() => { zq = x }}>a</button></p>
+}
+
+session page P() !{ log<Public>, session.read } {
+    route "/p"
+    cache private
+    let me = query Me(current_session())
+    provide shared = "a"
+    signal n: Int = 0
+    view {
+        <title>t</title>
+        <main><Pick x={me} /><button type="button" on:press={() => { ship(shared); n = n + 1 }}>{n}</button></main>
+    }
+}

@@ -847,6 +847,9 @@ codes! {
     // ADR-0472 too.
     SHOWN_NOWHERE = "PW5056" / shown_nowhere / 1, Markup,
         "a line of a view that is no markup is a `let` or a `signal`, or what the view provides: a value is shown in an element";
+    // ADR-0486: a page that did built, and answered 404 to every request.
+    COMPUTED_IN_A_LET = "PW5058" / computed_in_a_let / 1, Markup,
+        "a page's view reads no value that the page computes with a `let`: it computes one where it shows it, or reads what a query answers";
     // ADR-0307: the owner's finding of 2026-10-08, a press refused in
     // silence; the compiler holds what the page can tell before the press.
     CONTROL_WHERE_REFUSED = "PW5048" / control_where_refused / 1, Markup,

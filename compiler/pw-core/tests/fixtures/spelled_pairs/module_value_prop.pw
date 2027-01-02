@@ -1,0 +1,17 @@
+// `zq`, or `docs`.
+// PW6601 a template part the renderer cannot render: module_value_prop.Home~ui: `<W>`: `W`'s prop `to` is given no value path
+// PW6601 a template part the renderer cannot render: module_value_prop.V~ui: `<W>`: `W`'s prop `to` is given no value path
+module module_value_prop
+
+let docs: String = "/about"
+view W(to: String) { <i>{to}</i> }
+
+view V() { <W to={docs} /> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

@@ -57,14 +57,14 @@ MUTANTS = [
     (
         "the page's markup is placed after the layout's, not in its slot",
         TEMPLATE,
-        "            chunks.splice(s.at..s.at, own);\n",
-        "            chunks.extend(own);\n",
+        "            chunks.splice(s.at..s.at, markup);\n",
+        "            chunks.extend(markup);\n",
     ),
     (
         "the layout's bindings are read by their own names",
         TEMPLATE,
-        "        names.insert(name.clone(), crate::layouts::bound(&decl.name, &name));\n",
-        "        names.insert(name.clone(), name.clone());\n",
+        "    let held = |name: &str, at: Option<ExprId>| at.map(|at| bound(&own.held(at, name)));\n",
+        "    let held = |name: &str, at: Option<ExprId>| at.map(|at| own.held(at, name));\n",
     ),
     (
         "the layout's computed parts are named by the page",
@@ -75,10 +75,8 @@ MUTANTS = [
     (
         "the layout's `provide` gives its views nothing",
         TEMPLATE,
-        "        provided.insert(signal, fresh);\n        signals.insert(name);\n    }\n"
-        "    // Its handlers are in the page's document",
-        "        let _ = (signal, fresh);\n        signals.insert(name);\n    }\n"
-        "    // Its handlers are in the page's document",
+        "        provided.insert(signal, fresh);\n    }\n    let of_modules = held_as(",
+        "        let _ = (signal, fresh);\n    }\n    let of_modules = held_as(",
     ),
     (
         "no declaration owns the slot",
@@ -157,8 +155,8 @@ MUTANTS = [
     (
         "a page does not read in the graph what its layout reads",
         GRAPH,
-        "                    for (name, key) in queried(hirs[layout.unit].body(body_id)) {\n",
-        "                    for (name, key) in queried(hirs[layout.unit].body(body_id)).into_iter().take(0) {\n",
+        "                    for (name, key) in keyed(lhir, at, lhir.body(body_id)) {\n",
+        "                    for (name, key) in keyed(lhir, at, lhir.body(body_id)).into_iter().take(0) {\n",
     ),
     (
         "a layout's views are provided nothing they need, unchecked",

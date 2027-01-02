@@ -946,10 +946,9 @@ pub(crate) fn named_at<'s>(
     ws: &Workspace,
     at: UnitId,
     body: &Body,
-    lexical: &Lexical,
     callee: ExprId,
 ) -> Named<'s> {
-    if !lexical.unbound_path(body, callee) {
+    if body.declared_path(callee).is_none() {
         return Named::Nothing;
     }
     named(sigs, ws, at, body, callee)
@@ -1152,13 +1151,9 @@ pub(crate) fn case_named_at(
     ws: &Workspace,
     at: UnitId,
     body: &Body,
-    lexical: &Lexical,
     expr: ExprId,
 ) -> Option<CaseNamed> {
-    if !lexical.unbound_path(body, expr) {
-        return None;
-    }
-    case_named(sigs, ws, at, &path_of(body, expr))
+    case_named(sigs, ws, at, &body.declared_path(expr)?)
 }
 
 pub(crate) fn case_named(
@@ -1247,6 +1242,10 @@ pub(crate) fn case_at(
     let Expr::Name(name) = body.expr(e) else {
         return None;
     };
+    // `Placed` of `fn outer(Placed: Status)` is its value, also where a function inside names it.
+    if body.is_local(e) {
+        return None;
+    }
     let owners = case_owners(sigs, ws, at, name);
     match owners.len() {
         0 => None,
@@ -1360,9 +1359,12 @@ fn mark_used(body: &Body, id: ExprId, used: bool, out: &mut BTreeSet<ExprId>) {
 const ROUNDS: usize = 8;
 
 impl<'a> Typer<'a> {
-    /// The module this body is in, which a member is looked up as (ADR-0254).
-    fn module(&self) -> Option<&'a str> {
-        self.ws.module_of(self.at).map(|m| m.name.as_str())
+    /// The declaration this body is of, which a member is looked up as (ADR-0254).
+    fn owner(&self) -> Option<DefId> {
+        Some(DefId {
+            unit: self.at,
+            decl: self.body.owner.0,
+        })
     }
 
     /// A typer for `decl`'s body, reading names by `lexical`. `outer` types
@@ -1777,7 +1779,7 @@ impl<'a> Typer<'a> {
         let Expr::Name(n) = self.body.expr(name) else {
             return None;
         };
-        if self.lexical.binder(name).is_some() {
+        if self.body.is_local(name) {
             return None;
         }
         let owners = case_owners(self.sigs, self.ws, self.at, n);
@@ -1865,7 +1867,7 @@ impl<'a> Typer<'a> {
     /// **`Empty` written alone, where several types have it** (ADR-0201):
     /// the type expected where it is written chooses, or PW0022 names them.
     fn bare_case_relation(&self, id: ExprId, n: &str) -> Option<ValueRelation> {
-        if self.lexical.binder(id).is_some() {
+        if self.body.is_local(id) {
             return None;
         }
         let owners = case_owners(self.sigs, self.ws, self.at, n);
@@ -2296,7 +2298,7 @@ impl<'a> Typer<'a> {
         let receiver = receiver.clone();
         let Some(sig) = receiver
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
         else {
             // An opaque type's `.value`, read in its own module (ADR-0048).
             return match self.representation(&receiver, name) {
@@ -2308,12 +2310,12 @@ impl<'a> Typer<'a> {
     }
 
     fn case_path(&self, id: ExprId) -> Option<CaseNamed> {
-        case_named_at(self.sigs, self.ws, self.at, self.body, &self.lexical, id)
+        case_named_at(self.sigs, self.ws, self.at, self.body, id)
     }
 
     fn resolves_as_path(&self, id: ExprId) -> bool {
         let path = path_of(self.body, id);
-        self.lexical.unbound_path(self.body, id)
+        self.body.declared_path(id).is_some()
             && !path.is_empty()
             && path.contains('.')
             && !matches!(self.ws.resolve_path(self.at, &path), Resolution::Unresolved)
@@ -2322,14 +2324,7 @@ impl<'a> Typer<'a> {
     /// Resolve a call's target by identity. `None` when it reaches nothing
     /// this analysis can describe — which is silence, not a verdict.
     fn target(&self, call: ExprId, callee: ExprId) -> Option<Target<'a>> {
-        match named_at(
-            self.sigs,
-            self.ws,
-            self.at,
-            self.body,
-            &self.lexical,
-            callee,
-        ) {
+        match named_at(self.sigs, self.ws, self.at, self.body, callee) {
             Named::Target(t) => return Some(t),
             Named::Refused => return None,
             Named::Nothing => {}
@@ -2347,7 +2342,7 @@ impl<'a> Typer<'a> {
             return None;
         }
         let receiver = self.of(*base).receiver()?;
-        let sig = self.sigs.member_by_in(self.module(), receiver, name)?;
+        let sig = self.sigs.member_by_in(self.owner(), receiver, name)?;
         self.sigs.by_def(sig.definition)?;
         Some(Target::Member(sig, *base))
     }
@@ -2357,7 +2352,7 @@ impl<'a> Typer<'a> {
     fn calls_a_member(&self, receiver: &Ty, name: &str) -> bool {
         receiver
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
             .is_some_and(|sig| self.sigs.by_def(sig.definition).is_some())
     }
 
@@ -2391,7 +2386,7 @@ impl<'a> Typer<'a> {
         };
         self.of(*base)
             .receiver()
-            .and_then(|r| self.sigs.member_by_in(self.module(), r, name))
+            .and_then(|r| self.sigs.member_by_in(self.owner(), r, name))
             .is_some_and(|sig| self.sigs.by_def(sig.definition).is_none())
     }
 
@@ -2447,7 +2442,7 @@ impl<'a> Typer<'a> {
         // declaration shares its name (ADR-0068).
         if let Expr::Call { callee, args } = self.body.expr(id)
             && matches!(self.body.expr(*callee), Expr::Name(_))
-            && self.lexical.binder(*callee).is_some()
+            && self.body.is_local(*callee)
         {
             return self.value_call(id, *callee, args);
         }
@@ -4563,14 +4558,14 @@ impl<'a> Typer<'a> {
                 actual: self.display(&receiver),
             },
             None => Outcome::Undecided(Undecided::Unknown),
-            Some(r) if self.sigs.member_by_in(self.module(), r, name).is_some() => Outcome::Agree,
+            Some(r) if self.sigs.member_by_in(self.owner(), r, name).is_some() => Outcome::Agree,
             // Several modules declare it, and this one sees several or none
             // of them (ADR-0254): refused, and never one chosen.
-            Some(r) if !self.sigs.member_choices(self.module(), r, name).is_empty() => {
+            Some(r) if !self.sigs.member_choices(self.owner(), r, name).is_empty() => {
                 Outcome::Disagree {
                     expected: format!(
                         "{AMBIGUOUS_MEMBER}{}",
-                        self.sigs.member_choices(self.module(), r, name).join(", ")
+                        self.sigs.member_choices(self.owner(), r, name).join(", ")
                     ),
                     actual: self.display(&receiver),
                 }
@@ -4614,7 +4609,7 @@ impl<'a> Typer<'a> {
         };
         args.first()
             .and_then(Ty::receiver)
-            .is_some_and(|r| self.sigs.member_by_in(self.module(), r, name).is_some())
+            .is_some_and(|r| self.sigs.member_by_in(self.owner(), r, name).is_some())
     }
 
     /// **An opaque type's representation, as `.value`** (ADR-0048): the

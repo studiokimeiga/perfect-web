@@ -94,17 +94,17 @@ MUTANTS = [
         "core",
         TEMPLATE,
         "    for root in rest {\n"
-        "        lower_node(body, root, &ctx, &mut ix, &mut own);\n"
+        "        lower_node(body, root, at(root), &mut ix, &mut markup);\n"
         "    }\n",
         # The page's title numbered before its own markup, the layout's
         # first (ADR-0303): the titles taken, lowered, and none left after.
         "    let titles: Vec<NodeId> = titles\n"
         "        .into_iter()\n"
-        "        .inspect(|t| chunks.push(Chunk::Dynamic(lower_title(body, *t, &ctx, &mut ix))))\n"
+        "        .inspect(|t| chunks.push(Chunk::Dynamic(lower_title(body, *t, at(*t), &mut ix))))\n"
         "        .filter(|_| false)\n"
         "        .collect();\n"
         "    for root in rest {\n"
-        "        lower_node(body, root, &ctx, &mut ix, &mut own);\n"
+        "        lower_node(body, root, at(root), &mut ix, &mut markup);\n"
         "    }\n",
     ),
     (

@@ -1,0 +1,14 @@
+// `zq`, or `Empty`.
+// PW5006 cannot log a `Secret<Payments>` value at privacy level `Public` `same` becomes Secret<Payments> here; `Public` is declared here
+module t
+
+import log
+import secrets.{ payments }
+import capability.{ Payments, Public, Secret }
+
+type Kept = Empty | Full(Secret<Payments>)
+
+fn told(k: Kept, zq: Kept) -> () !{ log<Public> } {
+    let same = k == zq
+    log.public(same)
+}

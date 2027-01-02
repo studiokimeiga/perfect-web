@@ -130,8 +130,8 @@ MUTANTS = [
         "a signal's path is read by its last name alone",
         "a_modules_signal_carries_what_any_body_beside_it_put_there",
         LABELS,
-        "let Some(label) = self.signal(&crate::infer::path_of(body, id))\n",
-        "let Some(label) = self.signal(&crate::infer::path_of(body, id)).filter(|_| false)\n",
+        "let Some(label) = self.signal(&path)\n",
+        "let Some(label) = self.signal(&path).filter(|_| false)\n",
     ),
     (
         "a signal is told its value and not what decided it",
@@ -152,8 +152,8 @@ MUTANTS = [
         "a local binding is taken for the module's signal",
         "a_modules_signal_carries_what_any_body_beside_it_put_there",
         LABELS,
-        "            || !self.types.lexical().unbound_path(body, e)\n",
-        "",
+        "        let path = body.declared_path(e)?;\n",
+        "        let path = crate::infer::path_of(body, e);\n",
     ),
     (
         "a signal is each body's own",

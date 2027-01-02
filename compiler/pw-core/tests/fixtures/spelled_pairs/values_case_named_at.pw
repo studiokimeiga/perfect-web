@@ -1,0 +1,7 @@
+// `zq`, or `Status`.
+module t
+
+type Status = Placed | Sent
+type Row = Row { Placed: Int }
+
+fn f(zq: Row) -> Int !{} { zq.Placed }

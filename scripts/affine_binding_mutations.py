@@ -55,7 +55,7 @@ MUTANTS = [
     (
         "a binding holding a function is not a function value",
         AFFINE,
-        "        Expr::Name(_) => types.lexical().binder(callee).is_some(),",
+        "        Expr::Name(_) => body.is_local(callee),",
         "        Expr::Name(_) => false,",
     ),
     (

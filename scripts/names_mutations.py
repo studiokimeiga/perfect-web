@@ -158,7 +158,7 @@ MUTANTS = [
     (
         "a nested declaration does not see its parent's parameters",
         NAMES,
-        "outer.extend(enclosing.params.iter().map(|p| p.name.clone()));",
+        "                outer.insert(name.to_string());\n",
         "",
     ),
     (

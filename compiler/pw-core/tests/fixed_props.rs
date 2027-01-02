@@ -893,6 +893,27 @@ fn a_prop_hides_a_signal_of_its_name() {
     );
 }
 
+/// And where the device keeps that signal, a page whose every `kept` is a prop holds none of it.
+#[test]
+fn a_prop_of_a_kept_signals_name_has_the_page_hold_nothing_of_the_device() {
+    let held = |used: &str| {
+        let views = "signal kept: String = \"a\"\n    storage device \"t-kept\"\n    \
+                     privacy Device\n    conflict last_write_wins\n\n\
+                     view V(kept: String) !{} {\n    <p>{kept}</p>\n}";
+        let src = page(views, used);
+        assert_eq!(said(&src), Vec::<String>::new(), "{src}");
+        let hir = lower_file(&src, &parse_tree(&src).green);
+        let hirs = [&hir];
+        let ws = pw_core::resolve::Workspace::build(&hirs);
+        let sigs = pw_core::signatures::Signatures::build(&ws, &hirs);
+        let planned = pw_core::page_values::pages(&hirs, &ws, &sigs).remove(0);
+        let device = planned.plan.expect("the page's plan").device;
+        device.into_iter().map(|h| h.signal).collect::<Vec<_>>()
+    };
+    assert_eq!(held("<V kept={say} />"), Vec::<String>::new());
+    assert_eq!(held("<V kept={say} /><i>{kept}</i>"), ["kept"]);
+}
+
 /// A view that contains itself is told where a fixed value is given on to it, too.
 #[test]
 fn a_view_that_contains_itself_is_given_no_fixed_value_through_another() {

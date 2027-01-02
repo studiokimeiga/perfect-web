@@ -496,3 +496,64 @@ fn what_no_host_computes_for_a_handler_is_refused() {
         assert_eq!(told(&page(&right)), Vec::<String>::new(), "{right}");
     }
 }
+
+/// What an element holds of a value is held to the page's privacy, as what the page shows is,
+/// and not only the value it is read from. Nothing but the compiler's "did not lower" stood in
+/// the way until 2027-01-01, where a function says that what it makes of a public text is secret.
+#[test]
+fn what_a_member_gives_a_handler_is_held_to_the_pages_privacy() {
+    let keys = "import capability.{ Secret, Payments }\n\n\
+        fn key(s: Shop) -> Secret<Payments> !{} { Secret(s.name) }\n\
+        fn keyed(k: Secret<Payments>) -> Int !{} { 1 }\n\n";
+    let page = |markup: &str, sold: &str| {
+        let declared = "view Sold(s: Shop) !{} {\n    <b>";
+        page(markup)
+            .replace("module t\n\n", &format!("module t\n\n{keys}"))
+            // A page for everyone: one that is cached for a reader says for whom (PW5018).
+            .replace("    cache private\n", "")
+            .replace(
+                &format!("{declared}{}", press("add(s.open)")),
+                &format!("{declared}{}", press(sold)),
+            )
+    };
+    let listed = |captures: &str| {
+        format!(
+            "<button type=\"button\" on:press={{resumable(captures = {{ {captures} }}) => \
+             add(keyed(town.shop.key))}}>a</button>"
+        )
+    };
+    for (markup, sold) in [
+        (press("add(keyed(town.shop.key))"), "add(s.open)"),
+        (listed("town"), "add(s.open)"),
+        (listed("town.shop.key"), "add(s.open)"),
+        (
+            "{#each town.all as it (it.name)}<p>HERE</p>{/each}"
+                .replace("HERE", &press("add(keyed(it.key))")),
+            "add(s.open)",
+        ),
+        // In a view, where the value is a prop: its own button is asked, and so is the page that
+        // gives it.
+        ("<Sold s={town.shop} />".into(), "add(keyed(s.key))"),
+    ] {
+        let told = told(&page(&markup, sold));
+        let private = told.iter().filter(|t| t.starts_with("PW5007"));
+        let places = 1 + usize::from(markup.starts_with("<Sold"));
+        assert_eq!(private.count(), places, "{markup} {sold}: {told:#?}");
+    }
+    // A handler that holds the secret itself is told once, and not again of what it reads of it.
+    let held = format!(
+        "fn peek(k: Secret<Payments>) -> Int !{{}} {{ 1 }}\n\n\
+         view Kept(k: Secret<Payments>) !{{}} {{\n    {}\n}}\n\nview Sold",
+        press("add(k.peek)")
+    );
+    let held = page("<p>a</p>", "add(s.open)").replacen("view Sold", &held, 1);
+    let private = told(&held).into_iter().filter(|t| t.starts_with("PW5007"));
+    assert_eq!(private.count(), 1, "{held}");
+    for right in ["add(town.shop.open)", "add(town.shop.count)"] {
+        let told = told(&page(&press(right), "add(s.open)"));
+        assert!(
+            !told.iter().any(|t| t.starts_with("PW5007")),
+            "{right}: {told:#?}"
+        );
+    }
+}

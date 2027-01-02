@@ -513,7 +513,7 @@ impl<'a> Inference<'a> {
             }
             let path = match body.expr(id) {
                 // A binding in scope is its value, not a declaration's.
-                Expr::Name(_) if types.lexical().binder(id).is_some() => continue,
+                Expr::Name(_) if body.is_local(id) => continue,
                 Expr::Name(n) => n.clone(),
                 // A field of a value in scope is the value's, which
                 // `member_effects` reads by its type. Only a module's path
@@ -526,9 +526,7 @@ impl<'a> Inference<'a> {
                     while let Expr::Field { base, .. } = body.expr(head) {
                         head = *base;
                     }
-                    if matches!(body.expr(head), Expr::Name(_))
-                        && types.lexical().binder(head).is_some()
-                    {
+                    if matches!(body.expr(head), Expr::Name(_)) && body.is_local(head) {
                         continue;
                     }
                     // A field of a value a call or any expression computes,
@@ -874,18 +872,14 @@ impl<'a> Inference<'a> {
             let Expr::Call { callee, .. } = body.expr(id) else {
                 continue;
             };
-            let path = path_of(body, *callee);
-            if path.is_empty() {
-                continue;
-            }
             // **A call through a local is that local's** (ADR-0063): `found()`
             // where a `let`, a parameter or a pattern binds `found` calls the
             // value, never a `fn found` the module declares, and what the
             // value names was charged where it was named (ADR-0078). Until
             // then a local was charged its namesake's row (ADR-0283).
-            if matches!(body.expr(*callee), Expr::Name(_)) && self.local(unit, body, *callee) {
+            let Some(path) = body.declared_path(*callee) else {
                 continue;
-            }
+            };
 
             // A signature first — that is E2C's single source of truth — then a
             // local declaration's own inferred effects.
@@ -964,15 +958,6 @@ impl<'a> Inference<'a> {
         self.lexicals.get(&(unit, decl))
     }
 
-    /// **Whether `name`, in `body` of `unit`, is a local's**: a binding in
-    /// scope there, as the body's declaration's scopes resolve it. `false`
-    /// for a body `run` did not see, which resolves as before.
-    pub fn local(&self, unit: usize, body: &Body, name: ExprId) -> bool {
-        self.lexicals
-            .get(&(unit, body.owner))
-            .is_some_and(|l| l.binder(name).is_some())
-    }
-
     pub(crate) fn sigs(&self) -> &'a Signatures {
         self.sigs
     }
@@ -992,15 +977,9 @@ impl<'a> Inference<'a> {
 
     /// **The resource that an element's `resource={..}` names** (A-007), where `e` is a
     /// declaration's name and that declaration is a resource (ADR-0251).
-    pub fn mounted(
-        &self,
-        unit: usize,
-        lexical: &crate::lexical::Lexical,
-        body: &Body,
-        e: ExprId,
-    ) -> Option<DefId> {
+    pub fn mounted(&self, unit: usize, body: &Body, e: ExprId) -> Option<DefId> {
         let root = crate::resume::root_name(body, e)?;
-        if lexical.binder(root).is_some() {
+        if body.is_local(root) {
             return None;
         }
         // Among what an expression names, so a type of its name does not hide it.

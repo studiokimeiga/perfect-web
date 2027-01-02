@@ -307,7 +307,7 @@ fn optional_used_as_present(
     // write down: `let store = Stores.find(id)` is an `Option<Store>` because
     // `find` says so, and dropping the annotation used to make the defect
     // disappear.
-    let mut optional: Vec<(String, String, String, Span)> = Vec::new();
+    let mut optional: Vec<(crate::lexical::Binder, String, String, Span)> = Vec::new();
     for id in body.walk() {
         let Expr::Let {
             pat: Some(pat),
@@ -317,11 +317,12 @@ fn optional_used_as_present(
         else {
             continue;
         };
-        let crate::hir::Pattern::Bind { name, .. } = body.pat(*pat) else {
+        if !matches!(body.pat(*pat), crate::hir::Pattern::Bind { .. }) {
             continue;
-        };
+        }
         let _ = (ty, init);
-        let Some(ty) = types.binding(crate::lexical::Binder::Pattern(*pat)) else {
+        let binder = crate::lexical::Binder::Pattern(*pat);
+        let Some(ty) = types.binding(binder) else {
             continue;
         };
         if ty.as_builtin() != Some(crate::resolved::Builtin::Option) {
@@ -331,7 +332,7 @@ fn optional_used_as_present(
             continue;
         };
         let (written, inner) = (ty.display_name(), inner.display_name());
-        optional.push((name.clone(), written, inner, body.expr_span(id)));
+        optional.push((binder, written, inner, body.expr_span(id)));
     }
     if optional.is_empty() {
         return;
@@ -347,7 +348,8 @@ fn optional_used_as_present(
         let Expr::Name(base_name) = body.expr(*base) else {
             continue;
         };
-        let Some((_, written, inner, origin)) = optional.iter().find(|(n, ..)| n == base_name)
+        let bound = types.lexical().binder(*base);
+        let Some((_, written, inner, origin)) = optional.iter().find(|(b, ..)| bound == Some(*b))
         else {
             continue;
         };
@@ -550,7 +552,7 @@ fn handler_matches_event(
             }
             let handler = crate::infer::path_of(body, e);
             let Some(sig) = types.named_handler(body, e) else {
-                if let Some(what) = names_no_handler(decl, body, sigs, types, module, e, &handler) {
+                if let Some(what) = names_no_handler(decl, body, sigs, module, e, &handler) {
                     out.push(not_a_handler(decl, at, body, e, event, &handler, &what));
                 }
                 continue;
@@ -622,7 +624,6 @@ fn names_no_handler(
     decl: &Decl,
     body: &Body,
     sigs: &Signatures,
-    types: &crate::infer::Types<'_>,
     module: Option<&str>,
     e: crate::hir::ExprId,
     path: &str,
@@ -631,7 +632,7 @@ fn names_no_handler(
     use crate::resolve::{Namespace, Resolution};
     let workspace = sigs.workspace();
     let unit = sigs.unit_of(module)?;
-    if crate::resume::root_name(body, e).is_some_and(|r| types.lexical().binder(r).is_some()) {
+    if crate::resume::root_name(body, e).is_some_and(|r| body.is_local(r)) {
         // A local's value: one whose type is known, and no function, is
         // the value relation's to report (PW0614, `values.rs`).
         use crate::values::Ty;

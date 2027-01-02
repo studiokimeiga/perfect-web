@@ -1,0 +1,35 @@
+// `zq`, or `t`.
+// PW6801 `other` is kept on this device, and `send`'s argument is sent to the server `other` is kept on the device, `privacy Device`, here
+module t
+
+opaque type Press = String
+type Prefs = Prefs { theme: String }
+
+signal theme: String = ""
+    storage  device "theme"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+signal other: String = ""
+    storage  device "other"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+command send(text: String) -> Result<String, String>
+    requires Anyone
+    idempotent_by Press
+{ Ok("sent") }
+
+
+page P() {
+    route "/p"
+    cache private
+    signal draft: String = ""
+    signal zq: Prefs = Prefs { theme: "a" }
+    view {
+        <title>t</title>
+        <main><button type="button" on:press={() => { match send("{zq.theme} {other}") { Ok(_) => { draft = "" } Err(_) => { draft = "" } } }}>{draft}</button></main>
+    }
+}

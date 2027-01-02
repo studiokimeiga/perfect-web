@@ -1,0 +1,15 @@
+// `zq`, or `docs`.
+// PW6601 a template part the renderer cannot render: module_value_in_text_attribute.V~ui: `title="the {docs} page"`: a hole in an attribute's text is a value path, and a computed value is written as the attribute's whole value, `name={..}` (ADR-0226)
+// PW6601 a template part the renderer cannot render: module_value_in_text_attribute.Home~ui: `title="the {docs} page"`: a hole in an attribute's text is a value path, and a computed value is written as the attribute's whole value, `name={..}` (ADR-0226)
+module module_value_in_text_attribute
+
+let docs: String = "about"
+view V() { <b title="the {docs} page">about</b> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

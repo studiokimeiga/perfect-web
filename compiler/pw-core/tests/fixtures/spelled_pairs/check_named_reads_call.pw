@@ -1,0 +1,11 @@
+// `zq`, or `context`.
+// PW0610 `Int` has no member `current_session` the value read
+module t
+
+import context
+import capability.{ Session, SessionId }
+
+query Kept(zq: Int) -> Int
+    cache shared
+    key   zq
+{ zq.current_session() }

@@ -203,16 +203,16 @@ MUTANTS = [
         "core",
         TEMPLATE,
         "    for title in titles {\n"
-        "        chunks.push(Chunk::Dynamic(lower_title(body, title, &ctx, &mut ix)));\n"
+        "        chunks.push(Chunk::Dynamic(lower_title(body, title, at(title), &mut ix)));\n"
         "    }\n"
         "    for meta in metas {\n"
-        "        chunks.push(Chunk::Dynamic(lower_meta(body, meta, &ctx, &mut ix)));\n"
+        "        chunks.push(Chunk::Dynamic(lower_meta(body, meta, at(meta), &mut ix)));\n"
         "    }\n",
         "    for meta in metas {\n"
-        "        chunks.push(Chunk::Dynamic(lower_meta(body, meta, &ctx, &mut ix)));\n"
+        "        chunks.push(Chunk::Dynamic(lower_meta(body, meta, at(meta), &mut ix)));\n"
         "    }\n"
         "    for title in titles {\n"
-        "        chunks.push(Chunk::Dynamic(lower_title(body, title, &ctx, &mut ix)));\n"
+        "        chunks.push(Chunk::Dynamic(lower_title(body, title, at(title), &mut ix)));\n"
         "    }\n",
     ),
     (

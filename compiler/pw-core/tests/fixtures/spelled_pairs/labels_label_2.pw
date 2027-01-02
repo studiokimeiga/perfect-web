@@ -1,0 +1,12 @@
+// `zq`, or `t`.
+module t
+
+import log
+import context.{ current_session }
+import capability.{ Public, Session, SessionId }
+
+type Row = Row { mine: Int }
+
+fn mine() -> Session<SessionId> !{ session.read } { current_session() }
+
+fn told(zq: Row) -> () !{ log<Public> } { log.public(zq.mine) }

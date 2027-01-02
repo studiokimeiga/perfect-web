@@ -1,0 +1,13 @@
+// `zq`, or `hours`.
+module t
+
+import List
+
+type Row = Row { id: Int }
+
+fn hours(r: Row) -> Int !{ database.read<Row> }
+    host "nm:data/items#hours"
+
+fn all(rows: List<Row>, zq: fn(Row) -> Int) -> List<Int> !{ database.read<Row> } {
+    List.map(rows, zq)
+}

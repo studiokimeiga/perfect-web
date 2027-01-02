@@ -555,7 +555,7 @@ pub(crate) fn read_unasked(
         return Vec::new();
     }
     let mut out = Vec::new();
-    for (id, decl) in hir.all_decls() {
+    for (_, decl) in hir.all_decls() {
         let Some(b) = decl.body else {
             continue;
         };
@@ -564,8 +564,6 @@ pub(crate) fn read_unasked(
             decl.kind,
             DeclKind::Page | DeclKind::View | DeclKind::Component | DeclKind::Layout
         );
-        // Built where a guarded query is named, for the names a body binds.
-        let mut lexical: Option<Option<crate::lexical::Lexical>> = None;
         let members = inference.members_run(unit, body);
         for e in body.walk() {
             let (written, named) = match (members.get(&e), body.expr(e)) {
@@ -586,7 +584,10 @@ pub(crate) fn read_unasked(
                     }
                     continue;
                 }
-                (_, Expr::Name(_) | Expr::Field { .. }) => (crate::infer::path_of(body, e), true),
+                (_, Expr::Name(_) | Expr::Field { .. }) => match body.declared_path(e) {
+                    Some(path) => (path, true),
+                    None => continue,
+                },
                 (
                     _,
                     Expr::Keyword {
@@ -598,20 +599,12 @@ pub(crate) fn read_unasked(
                 },
                 _ => continue,
             };
-            if written.is_empty() {
-                continue;
-            }
             let Some((def, query)) = guarded_query(hirs, ws, unit, &written) else {
                 continue;
             };
             let how = match named {
                 false => "binds",
                 true => {
-                    let scope =
-                        lexical.get_or_insert_with(|| crate::lexical::Lexical::build_in(hir, id));
-                    if scope.as_ref().is_some_and(|l| l.binder(e).is_some()) {
-                        continue;
-                    }
                     let called = body
                         .walk()
                         .into_iter()

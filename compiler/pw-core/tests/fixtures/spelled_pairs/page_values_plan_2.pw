@@ -1,0 +1,25 @@
+// `zq`, or `one`.
+// PW6601 `t.Home~ui`'s values: the layout `Frame`'s `a`'s key is neither an invocation-context call nor the layout's signal
+module t
+
+fn one() -> Int !{} { 1 }
+
+public query held(at: Int) -> Int
+    freshness 5.minutes
+    cache     shared
+{ at }
+
+layout Frame {
+    let zq: fn() -> Int = () => 3
+    let a = query held(zq())
+    view { <main><h1>{a}</h1><slot /></main> }
+}
+
+page Home() {
+    route "/p"
+    layout Frame
+    view {
+        <title>x</title>
+        <p>a</p>
+    }
+}

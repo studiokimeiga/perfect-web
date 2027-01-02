@@ -43,7 +43,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codes::{self, Code};
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
 use crate::hir::{AttrValue, BinOp, Body, Decl, DeclId, DeclKind, Expr, ExprId, Hir, Node, Span};
-use crate::lexical::Lexical;
 use crate::privacy::{Label, Restriction};
 use crate::resolve::{DefId, Resolution};
 use crate::resolved::{Builtin, ResolvedType};
@@ -148,7 +147,8 @@ pub fn kept_signals(hirs: &[&Hir]) -> BTreeMap<DefId, Kept> {
 /// each one its body, its layout's or a view it composes names, through every
 /// view those compose, once, by the name it is declared with, in the order
 /// first named. A page holds one value of each, the device's, which every
-/// view in it reads.
+/// view in it reads; under another name where the page, or another of these, has
+/// something of its own under that one (ADR-0486).
 pub fn held_by(
     hirs: &[&Hir],
     ws: &crate::resolve::Workspace,
@@ -161,6 +161,10 @@ pub fn held_by(
     if kept.is_empty() {
         return out;
     }
+    let decl = hirs[unit].decl(page);
+    let names = (decl.body)
+        .map(|b| crate::page_names::Names::of(decl, hirs[unit].body(b)))
+        .unwrap_or_default();
     let mut seen: BTreeSet<DefId> = BTreeSet::new();
     let mut todo: Vec<DefId> = vec![DefId { unit, decl: page.0 }];
     if let Some(layout) = crate::layouts::of(hirs, ws, unit, hirs[unit].decl(page)) {
@@ -176,19 +180,13 @@ pub fn held_by(
         let Some(body) = decl.body.map(|b| hirs[def.unit].body(b)) else {
             continue;
         };
-        let Some(lexical) = Lexical::build_in(hirs[def.unit], DeclId(def.decl)) else {
-            continue;
-        };
-        for (name, signal) in crate::template_ir::signals_named(hirs, ws, def.unit, &lexical, body)
-        {
-            if let Some(k) = kept.get(&signal)
-                && !out.iter().any(|(_, d)| *d == signal)
-            {
-                let _ = k;
+        for (name, signal) in crate::template_ir::signals_named(hirs, ws, def.unit, body) {
+            if kept.contains_key(&signal) && !out.iter().any(|(_, d)| *d == signal) {
                 let declared = crate::resolve::declaration(hirs, signal)
                     .map(|d| d.name.clone())
                     .unwrap_or(name);
-                out.push((declared, signal));
+                let others = out.iter().map(|(n, _)| n.clone()).collect();
+                out.push((names.beside(&declared, &others), signal));
             }
         }
         for (_, view, _, _) in crate::signals::composed(sigs, def.unit, body) {
@@ -268,8 +266,6 @@ pub fn check(
             body,
             labels: &labels,
             own: &own,
-            lexical: crate::lexical::Lexical::build_in(hir, id)
-                .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body)),
             hirs,
             in_a_form: summaries.markup.in_a_form.contains(&def),
             said: summaries.markup.said.contains(&def),
@@ -408,9 +404,7 @@ fn keeps(
     let (alone, given) = (labels(&[]), labels(&[(i, label.clone())]));
     // What the view keeps whatever it is given is told in the view.
     let is_given = |e: ExprId| foreign(&given.label(body, e)) != foreign(&alone.label(body, e));
-    let lexical = crate::lexical::Lexical::build_in(hir, id)
-        .unwrap_or_else(|| crate::lexical::Lexical::build(decl, body));
-    for (signal, _, value) in assigned(sigs, kept, view.unit, body, &lexical) {
+    for (signal, _, value) in assigned(sigs, kept, view.unit, body) {
         if is_given(value) {
             return Some(signal);
         }
@@ -430,7 +424,6 @@ fn assigned(
     kept: &BTreeMap<DefId, Kept>,
     unit: usize,
     body: &Body,
-    lexical: &crate::lexical::Lexical,
 ) -> Vec<(DefId, ExprId, ExprId)> {
     let mut out = Vec::new();
     for e in body.walk() {
@@ -446,7 +439,7 @@ fn assigned(
         let Expr::Name(n) = body.expr(*lhs) else {
             continue;
         };
-        if body.provides.contains(&e) || lexical.binder(*lhs).is_some() {
+        if body.provides.contains(&e) || body.is_local(*lhs) {
             continue;
         }
         if let Some(signal) = kept_named(sigs, kept, unit, n) {
@@ -872,7 +865,6 @@ struct Flows<'a> {
     body: &'a Body,
     labels: &'a crate::labels::Labels<'a>,
     own: &'a Own<'a>,
-    lexical: crate::lexical::Lexical,
     hirs: &'a [&'a Hir],
     /// Some use of this view is inside a `<form>`.
     in_a_form: bool,
@@ -885,8 +877,7 @@ struct Flows<'a> {
 impl Flows<'_> {
     /// A qualified signal read, never a field of a lexical receiver.
     fn qualified_signal(&self, e: ExprId) -> Option<(String, DefId)> {
-        if !matches!(self.body.expr(e), Expr::Field { .. })
-            || !self.lexical.unbound_path(self.body, e)
+        if !matches!(self.body.expr(e), Expr::Field { .. }) || self.body.declared_path(e).is_none()
         {
             return None;
         }
@@ -923,10 +914,9 @@ impl Flows<'_> {
                 _ => None,
             })
             .collect();
-        if let Some((_, n)) = names
-            .iter()
-            .find(|(_, n)| kept_named(self.sigs, self.kept, self.unit, n).is_some())
-        {
+        if let Some((_, n)) = names.iter().find(|(x, n)| {
+            !self.body.is_local(*x) && kept_named(self.sigs, self.kept, self.unit, n).is_some()
+        }) {
             return (format!("`{n}`"), true);
         }
         match names.iter().find(|(x, _)| self.device(*x)) {
@@ -954,7 +944,8 @@ impl Flows<'_> {
             let Expr::Name(n) = self.body.expr(x) else {
                 continue;
             };
-            if let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)
+            if !self.body.is_local(x)
+                && let Some(def) = kept_named(self.sigs, self.kept, self.unit, n)
                 && let Some(decl) = crate::resolve::declaration(self.hirs, def)
             {
                 return Related::in_unit(
@@ -1024,7 +1015,7 @@ impl Flows<'_> {
 
     /// PW6804: what a device keeps is its own, or public.
     fn assignments(&self, out: &mut Vec<Diagnostic>) {
-        for (_, to, value) in assigned(self.sigs, self.kept, self.unit, self.body, &self.lexical) {
+        for (_, to, value) in assigned(self.sigs, self.kept, self.unit, self.body) {
             let whose = foreign(&self.own.label(value));
             let Expr::Name(name) = self.body.expr(to) else {
                 continue;
@@ -1174,10 +1165,9 @@ impl Flows<'_> {
 
     /// Whether `callee` names a command.
     fn calls_a_command(&self, callee: ExprId) -> bool {
-        let path = crate::infer::path_of(self.body, callee);
-        if path.is_empty() {
+        let Some(path) = self.body.declared_path(callee) else {
             return false;
-        }
+        };
         match self.sigs.workspace().resolve(self.unit, &path) {
             Resolution::Local(d) | Resolution::Imported { def: d, .. } => {
                 self.sigs.kind_of(d) == Some(DeclKind::Command)

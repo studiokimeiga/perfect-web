@@ -1005,10 +1005,6 @@ fn host_calls(
             continue;
         };
         let body = h.body(b);
-        // A name a binding in scope holds is that binding's, whatever
-        // declaration shares it (ADR-0068).
-        let lexical = crate::lexical::Lexical::build_in(h, at_id);
-        let local = |e| lexical.as_ref().is_some_and(|l| l.binder(e).is_some());
         let called: BTreeSet<crate::hir::ExprId> = exprs
             .iter()
             .filter_map(|e| match body.expr(*e) {
@@ -1022,13 +1018,11 @@ fn host_calls(
                 Expr::Name(_) | Expr::Field { .. } if !called.contains(&expr) => (expr, false),
                 _ => continue,
             };
-            if local(named) {
+            // A name a binding in scope holds is that binding's, whatever
+            // declaration shares it (ADR-0068).
+            let Some(path) = body.declared_path(named) else {
                 continue;
-            }
-            let path = crate::infer::path_of(body, named);
-            if path.is_empty() {
-                continue;
-            }
+            };
             if is_call && let Some(def) = inference.resolved_from(at.unit, &path) {
                 callees.push(def);
             }
@@ -1255,7 +1249,7 @@ fn host_calls(
     // holds its own, as a page's dependency does.
     let decl = hir.decl(id);
     if decl.kind == crate::hir::DeclKind::Materialize && decl.ret.is_some() {
-        for (name, _) in crate::graph::queried(body) {
+        for name in crate::graph::asked(body) {
             let ws = sigs.workspace();
             let found = match name.contains('.') {
                 true => ws.resolve_path(unit, &name),
@@ -1339,15 +1333,11 @@ fn component_calls(
         .walk()
         .into_iter()
         .filter_map(|expr| match body.expr(expr) {
-            Expr::Call { callee, .. } => Some(crate::infer::path_of(body, *callee)),
+            Expr::Call { callee, .. } => body.declared_path(*callee),
             _ => None,
         })
         .collect();
-    paths.extend(
-        crate::graph::queried(body)
-            .into_iter()
-            .map(|(name, _)| name),
-    );
+    paths.extend(crate::graph::asked(body));
 
     let named = paths
         .iter()

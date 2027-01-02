@@ -1,0 +1,60 @@
+module spelled.rows
+
+// Rows, arms and a stream, inside each other and in a view that is given one: each of them may
+// have the name of the one around it.
+
+type Group = Group { name: String, items: List<String>, note: Option<String> }
+
+public query groups() -> List<Group>
+    freshness 5.minutes
+    cache     shared
+{ [Group { name: "g", items: ["a", "b"], note: Some("n") }] }
+
+public query later(of: String) -> List<String>
+    freshness 0.seconds
+    cache     shared
+    delivery  streamed
+    timeout   3.seconds
+{ ["{of}"] }
+
+view Listed(of: Group, label: String) {
+    <ul>
+        {#each of.items as one (one)}<li title={label}>{of.name} {one}</li>{/each}
+    </ul>
+    {#match of.note}
+        {:Some(text)}<b title={text}>{of.name} {label}</b>
+        {:None}<i>{of.name}</i>
+    {/match}
+}
+
+page Rows(slug: String) {
+    route "/rows/{slug}"
+
+    let all = query groups()
+    signal picked: String = ""
+
+    view {
+        <title>Rows</title>
+        <main>
+            {#each all as group (group.name)}
+                <section title={group.name}>
+                    <Listed of={group} label={slug} />
+                    {#each group.items as item (item)}
+                        <button type="button" on:press={() => { picked = group.name }}>{item} {group.name}</button>
+                        <button type="button" on:press={() => { let was = item; picked = was }}>{slug}</button>
+                    {/each}
+                    {#match group.note}
+                        {:Some(said)}<button type="button" on:press={() => { picked = said }}>{group.name} {said}</button>
+                        {:None}<i>{group.name}</i>
+                    {/match}
+                </section>
+            {/each}
+            <p>{picked}</p>
+            <stream query={later(slug)}>
+                <placeholder><i>wait</i></placeholder>
+                <ready as={found}>{#each found as each (each)}<b>{each}</b>{/each}</ready>
+                <failed><u>no</u></failed>
+            </stream>
+        </main>
+    }
+}

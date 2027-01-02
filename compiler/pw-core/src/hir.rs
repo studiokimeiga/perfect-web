@@ -780,6 +780,12 @@ pub struct Body {
     /// [`Body::walk`] goes through them after the statements, so a rule about a
     /// body's code is a rule about theirs.
     pub blocks: Vec<ExprId>,
+    /// **The names that a binding in scope holds**: a parameter's, a `let`'s, a pattern's, a
+    /// block's. [`crate::lexical::Lexical`] tells which binding each means; this, that it means
+    /// one, so that whatever has the body can tell a local from the declaration that it is
+    /// spelled as ([`Body::declared_path`]). Filled when the whole file is lowered, since a
+    /// nested declaration sees the bindings around it.
+    pub locals: std::collections::BTreeSet<ExprId>,
 }
 
 /// The name a `bind:value` handler gives its event (ADR-0142): one no source
@@ -804,7 +810,28 @@ impl Body {
             provides: Default::default(),
             names: Default::default(),
             blocks: Vec::new(),
+            locals: Default::default(),
         }
+    }
+
+    /// Whether `e` is a name that a binding in scope holds.
+    pub fn is_local(&self, e: ExprId) -> bool {
+        self.locals.contains(&e)
+    }
+
+    /// Whether `e` is `todo`, which stands for work not written yet. A local of that name is its
+    /// value, as `{#each todos as todo}` and `(todo) => todo.text` have one.
+    pub fn is_a_placeholder(&self, e: ExprId) -> bool {
+        matches!(self.expr(e), Expr::Name(n) if n == "todo") && !self.is_local(e)
+    }
+
+    /// **The path that `e` is, where it may name a declaration**: `cart.add`, or `None` where a
+    /// local holds its first name, or a value is computed. Nothing looks a declaration up by
+    /// how an expression is spelled but through this (ADR-0063): `add` in `match add(1)` is the
+    /// function that `let add = ..` bound, whatever command the module declares as `add`.
+    pub fn declared_path(&self, e: ExprId) -> Option<String> {
+        let head = crate::lexical::path_root(self, e)?;
+        (!self.is_local(head)).then(|| crate::infer::path_of(self, e))
     }
 
     pub fn expr(&self, id: ExprId) -> &Expr {
@@ -1675,6 +1702,7 @@ mod tests {
             provides: Default::default(),
             names: Default::default(),
             blocks: Vec::new(),
+            locals: Default::default(),
         }
     }
 

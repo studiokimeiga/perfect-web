@@ -617,6 +617,8 @@ struct Indexer {
     /// Each signal instance the template holds, in the order written
     /// (ADR-0144).
     instances: Vec<Instance>,
+    /// Each signal the device keeps, by the name the page holds it under (ADR-0366).
+    kept: BTreeMap<DefId, String>,
     /// How many elements enclose the node being lowered (ADR-0203).
     elements: u32,
     /// The most elements any node of the template nests in.
@@ -1219,12 +1221,13 @@ pub fn lowered(
     };
     // Its own signals, and the signals it provides, by the names it writes:
     // the outermost body's names are its own (ADR-0144).
+    // Each held under a name of its own (ADR-0486).
+    let own = crate::page_names::Names::of(decl, body);
     let mut provided = BTreeMap::new();
-    let mut signals = BTreeSet::new();
     for (name, init, declared) in crate::page_values::signals_of(body) {
         if let Expr::Let { ty: Some(t), .. } = body.expr(declared) {
             ix.instances.push(Instance {
-                name: name.clone(),
+                name: own.held(declared, &name),
                 origin: (unit, id),
                 init,
                 given: BTreeMap::new(),
@@ -1232,19 +1235,18 @@ pub fn lowered(
                 within: Vec::new(),
             });
         }
-        signals.insert(name);
     }
-    for (name, signal, value) in provides_of(hirs, ws, unit, body) {
+    for (name, signal, value, at) in provides_of(hirs, ws, unit, body) {
+        let held = own.held(at, &name);
         ix.instances.push(Instance {
-            name: name.clone(),
+            name: held.clone(),
             origin: (unit, id),
             init: value,
             given: BTreeMap::new(),
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
-        provided.insert(signal, name.clone());
-        signals.insert(name);
+        provided.insert(signal, held);
     }
     // **And each signal the device keeps that it, its layout or a view it
     // composes names** (track `device-store`, ADR-0366): one value for the
@@ -1253,7 +1255,7 @@ pub fn lowered(
     // replaces with the device's.
     if decl.kind == crate::hir::DeclKind::Page {
         for (name, signal) in crate::device_store::held_by(hirs, ws, sigs, unit, id) {
-            if signals.contains(&name) {
+            if provided.contains_key(&signal) {
                 continue;
             }
             let Some(init) = crate::resolve::declaration(hirs, signal)
@@ -1270,10 +1272,11 @@ pub fn lowered(
                 ty: InstanceType::Declared(signal),
                 within: Vec::new(),
             });
-            provided.insert(signal, name.clone());
-            signals.insert(name);
+            ix.kept.insert(signal, name);
         }
     }
+    provided.extend(ix.kept.clone());
+    let of_modules = held_as(signals_named(hirs, ws, unit, body), &provided);
     // The names its markup can read outside any block (ADR-0310): its
     // parameters, its query bindings and its signals.
     let around: BTreeSet<String> = decl
@@ -1283,9 +1286,9 @@ pub fn lowered(
         .chain(
             crate::page_values::query_bindings(ws, unit, body)
                 .into_iter()
-                .map(|(name, ..)| name),
+                .map(|(name, .., at)| own.held(at, &name)),
         )
-        .chain(signals.iter().cloned())
+        .chain(ix.instances.iter().map(|i| i.name.clone()))
         .collect();
     let ctx = Lowering {
         handlers,
@@ -1300,9 +1303,15 @@ pub fn lowered(
         around,
         in_layout: false,
         provided,
-        signals,
+        signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: BTreeSet::new(),
     };
+    let held = |name: &str, at: Option<ExprId>| {
+        Some(at.map_or_else(|| name.to_string(), |at| own.held(at, name)))
+    };
+    let reads = ctx.at_each_place(body, &own, &of_modules, held);
+    let at = |root: NodeId| &reads[&own.place(root)];
     // A layout alone, as the build checks one no page names: its markup,
     // its slot empty, its values named as a page names them (ADR-0303).
     if decl.kind == crate::hir::DeclKind::Layout {
@@ -1347,17 +1356,17 @@ pub fn lowered(
         .flatten()
         .and_then(|def| lower_layout(hirs, ws, sigs, handlers, def, &mut ix, &mut chunks));
     let slot = ix.slot.take();
-    let mut own = Vec::new();
+    let mut markup = Vec::new();
     if let Some(s) = slot {
         ix.elements = s.elements;
     }
     for root in rest {
-        lower_node(body, root, &ctx, &mut ix, &mut own);
+        lower_node(body, root, at(root), &mut ix, &mut markup);
     }
     ix.elements = 0;
     match (slot, &layout) {
         (Some(s), _) => {
-            chunks.splice(s.at..s.at, own);
+            chunks.splice(s.at..s.at, markup);
         }
         // Refused at check (PW5045): a layout that shows no page.
         (None, Some(l)) => chunks.push(Chunk::Dynamic(Part::Blocked {
@@ -1367,17 +1376,23 @@ pub fn lowered(
             ),
             at: "layout".to_string(),
         })),
-        (None, None) => chunks.extend(own),
+        (None, None) => chunks.extend(markup),
     }
     for title in titles {
-        chunks.push(Chunk::Dynamic(lower_title(body, title, &ctx, &mut ix)));
+        chunks.push(Chunk::Dynamic(lower_title(body, title, at(title), &mut ix)));
     }
     for meta in metas {
-        chunks.push(Chunk::Dynamic(lower_meta(body, meta, &ctx, &mut ix)));
+        chunks.push(Chunk::Dynamic(lower_meta(body, meta, at(meta), &mut ix)));
     }
     if let Some(link) = canonical {
         chunks.push(Chunk::Dynamic(lower_canonical(
-            hirs, ws, unit, body, link, &ctx, &mut ix,
+            hirs,
+            ws,
+            unit,
+            body,
+            link,
+            at(link),
+            &mut ix,
         )));
     }
     let chunks = coalesce(chunks);
@@ -1457,14 +1472,12 @@ fn lower_layout(
     let decl = hir.decl(id);
     let body = hir.body(decl.body?);
     let path = crate::contract::component_id(hir, id);
-    let mut names = asked_predicates(hirs, ws, sigs, def.unit);
-    for (name, _, _) in crate::page_values::query_bindings(ws, def.unit, body) {
-        names.insert(name.clone(), crate::layouts::bound(&decl.name, &name));
-    }
-    let mut provided = BTreeMap::new();
-    let mut signals = BTreeSet::new();
+    let own = crate::page_names::Names::of(decl, body);
+    let bound = |held: &str| crate::layouts::bound(&decl.name, held);
+    // The signals the device keeps, which the page holds for it too.
+    let mut provided = ix.kept.clone();
     for (name, init, declared) in crate::page_values::signals_of(body) {
-        let fresh = crate::layouts::bound(&decl.name, &name);
+        let fresh = bound(&own.held(declared, &name));
         if let Expr::Let { ty: Some(t), .. } = body.expr(declared) {
             ix.instances.push(Instance {
                 name: fresh.clone(),
@@ -1475,11 +1488,9 @@ fn lower_layout(
                 within: Vec::new(),
             });
         }
-        names.insert(name.clone(), fresh);
-        signals.insert(name);
     }
-    for (name, signal, value) in provides_of(hirs, ws, def.unit, body) {
-        let fresh = crate::layouts::bound(&decl.name, &name);
+    for (name, signal, value, at) in provides_of(hirs, ws, def.unit, body) {
+        let fresh = bound(&own.held(at, &name));
         ix.instances.push(Instance {
             name: fresh.clone(),
             origin: (def.unit, id),
@@ -1488,10 +1499,9 @@ fn lower_layout(
             ty: InstanceType::Declared(signal),
             within: Vec::new(),
         });
-        names.insert(name.clone(), fresh.clone());
         provided.insert(signal, fresh);
-        signals.insert(name);
     }
+    let of_modules = held_as(signals_named(hirs, ws, def.unit, body), &provided);
     // Its handlers are in the page's document (ADR-0136's rule for a view).
     if !ix.views.contains(&def) {
         ix.views.push(def);
@@ -1504,19 +1514,22 @@ fn lower_layout(
         sigs,
         unit: def.unit,
         decl: id,
-        names,
+        names: asked_predicates(hirs, ws, sigs, def.unit),
         fixed: BTreeMap::new(),
         around: BTreeSet::new(),
         in_layout: true,
         provided,
-        signals,
+        signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: BTreeSet::new(),
     };
+    let held = |name: &str, at: Option<ExprId>| at.map(|at| bound(&own.held(at, name)));
+    let reads = ctx.at_each_place(body, &own, &of_modules, held);
     let page = std::mem::replace(&mut ix.template, path.clone());
     ix.layout = Some((def.unit, id));
     let start = out.len();
     for root in roots_of(body) {
-        lower_node(body, root, &ctx, ix, out);
+        lower_node(body, root, &reads[&own.place(root)], ix, out);
     }
     ix.layout = None;
     ix.template = page;
@@ -1586,12 +1599,68 @@ struct Lowering<'a> {
     /// provides, and the ones provided around it. A handler's module names
     /// each as the body writes it, and the element says which instance it is.
     signals: BTreeSet<String>,
+    /// The name that this use of the body holds each of its own signals under, by what binds it.
+    held: BTreeMap<Binder, String>,
     /// **The paths a view around here was given through a member function**,
     /// as the template reads them: `cart.total`, which a host computes.
     given: BTreeSet<String>,
 }
 
+/// Each signal of a module that a body names, and the name the page holds it under here. One that
+/// nothing around the body provides is left out.
+fn held_as(named: Vec<(String, DefId)>, held: &BTreeMap<DefId, String>) -> Vec<(String, String)> {
+    (named.into_iter())
+        .filter_map(|(name, signal)| Some((name, held.get(&signal)?.clone())))
+        .collect()
+}
+
 impl<'a> Lowering<'a> {
+    /// **This, as the markup at each place of a body reads it** (ADR-0486): a name is what the
+    /// statements before the markup gave it to last, which the page holds as `held` says, and
+    /// otherwise its module's.
+    fn at_each_place(
+        &self,
+        body: &Body,
+        own: &crate::page_names::Names,
+        of_modules: &[(String, String)],
+        held: impl Fn(&str, Option<ExprId>) -> Option<String>,
+    ) -> BTreeMap<usize, Lowering<'a>> {
+        let binder = |at: ExprId| match body.expr(at) {
+            Expr::Let { pat: Some(p), .. } => Some(Binder::Pattern(*p)),
+            _ => None,
+        };
+        let signals: BTreeMap<Binder, String> = (own.signals())
+            .filter_map(|(name, at)| Some((binder(at)?, held(name, Some(at))?)))
+            .collect();
+        let at = |place: usize| {
+            let mut here = self.clone();
+            here.held = signals.clone();
+            let given = own.read_from(place);
+            for (name, held) in of_modules {
+                here.names.insert(name.clone(), held.clone());
+                here.signals.insert(name.clone());
+            }
+            for (name, read) in &given {
+                if let Some(held) = held(name, read.at) {
+                    here.names.insert(name.to_string(), held);
+                }
+                if read.is_a_signal {
+                    here.signals.insert(name.to_string());
+                }
+            }
+            // What the source fixes a parameter as, where the name is the parameter's.
+            let of_a_parameter = |n: &String| given.get(n.as_str()).is_some_and(|r| r.at.is_none());
+            here.fixed.retain(|name, _| of_a_parameter(name));
+            here
+        };
+        own.places().into_iter().map(|p| (p, at(p))).collect()
+    }
+
+    /// Which binding each name of this body means.
+    fn lexical(&self) -> &crate::lexical::Lexical {
+        self.types.lexical()
+    }
+
     /// Does the template read `path` from what a view was given through a member?
     fn is_given(&self, path: &str) -> bool {
         (self.given.iter()).any(|g| path == g || path.starts_with(&format!("{g}.")))
@@ -1606,13 +1675,26 @@ impl<'a> Lowering<'a> {
     /// computed, and for a value the source fixes ([`Lowering::fixed`]).
     fn path(&self, body: &Body, e: ExprId) -> Option<String> {
         let root = crate::lexical::path_root(body, e);
-        if root.is_some_and(|root| self.fixed(body, root).is_some()) {
+        if root.is_some_and(|r| self.fixed(body, r).is_some() || self.is_its_modules(body, r)) {
             return None;
         }
         let at = (self.hirs[self.unit], self.unit, self.decl);
         path_where(body, e, &|x| {
             is_opaque((self.sigs, self.ws), at, &self.types, body, x)
         })
+    }
+
+    /// **Is `e` a name that its module declares**, and no value of the page's? The page reads its
+    /// template by name, and would take one of its own that is spelled so (ADR-0486). A signal that
+    /// nothing around provides is read by its name, in the view's own template: a page that shows
+    /// the view is refused until it provides it (PW5305).
+    fn is_its_modules(&self, body: &Body, e: ExprId) -> bool {
+        let of_the_page = |n: &String| {
+            self.names.contains_key(n)
+                || self.signals.contains(n)
+                || module_signal(self.hirs, self.ws, self.unit, n).is_some()
+        };
+        matches!(body.expr(e), Expr::Name(n) if !body.is_local(e) && !of_the_page(n))
     }
 
     /// **The value the source fixes `e` as** (ADR-0482): one written here, or a
@@ -1919,7 +2001,7 @@ pub(crate) fn provides_of(
     ws: &Workspace,
     unit: usize,
     body: &Body,
-) -> Vec<(String, DefId, ExprId)> {
+) -> Vec<(String, DefId, ExprId, ExprId)> {
     let mut out = Vec::new();
     for id in &body.provides {
         let Expr::Binary { lhs, rhs, .. } = body.expr(*id) else {
@@ -1929,7 +2011,7 @@ pub(crate) fn provides_of(
             continue;
         };
         if let Some(signal) = module_signal(hirs, ws, unit, name) {
-            out.push((name.clone(), signal, *rhs));
+            out.push((name.clone(), signal, *rhs, *id));
         }
     }
     out
@@ -1942,13 +2024,12 @@ pub(crate) fn signals_named(
     hirs: &[&Hir],
     ws: &Workspace,
     unit: usize,
-    lexical: &crate::lexical::Lexical,
     body: &Body,
 ) -> Vec<(String, DefId)> {
     let mut out: Vec<(String, DefId)> = Vec::new();
-    for (id, e, _) in body.exprs() {
+    for (i, e, _) in body.exprs() {
         let Expr::Name(name) = e else { continue };
-        if lexical.binder(id).is_some() || out.iter().any(|(n, _)| n == name) {
+        if body.is_local(i) || out.iter().any(|(n, _)| n == name) {
             continue;
         }
         if let Some(signal) = module_signal(hirs, ws, unit, name) {
@@ -1991,7 +2072,7 @@ pub(crate) fn called_name(body: &Body, expr: crate::hir::ExprId) -> String {
         // A declaration named as the handler, `on:submit={save}`, is what it
         // calls, as `(e) => save(e)` is; through its module, `forms.save`, it
         // is named as `(e) => forms.save(e)` is, by nothing (ADR-0199).
-        Expr::Name(n) => n.clone(),
+        Expr::Name(n) if !body.is_local(expr) => n.clone(),
         _ => String::new(),
     }
 }
@@ -2001,7 +2082,7 @@ pub(crate) fn called_name(body: &Body, expr: crate::hir::ExprId) -> String {
 fn named_call(body: &Body, e: crate::hir::ExprId) -> Option<String> {
     match body.expr(e) {
         Expr::Call { callee, .. } => match body.expr(*callee) {
-            Expr::Name(n) => Some(n.clone()),
+            Expr::Name(n) if !body.is_local(*callee) => Some(n.clone()),
             _ => None,
         },
         Expr::Match { scrutinee, .. } => named_call(body, *scrutinee),
@@ -2326,9 +2407,7 @@ pub fn value_path_typed(
 /// a block's `let` or a match arm's, is its own; one no local binds is a
 /// declaration's, a function it calls, unless it is a module's signal.
 fn inputs_of(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> Vec<(String, String)> {
-    let Some(lexical) = crate::lexical::Lexical::build_in(ctx.hirs[ctx.unit], ctx.decl) else {
-        return Vec::new();
-    };
+    let lexical = ctx.lexical();
     let own = crate::lexical::made_in(body, e);
     let mut out: Vec<(String, String)> = Vec::new();
     for x in body.walk_from(e) {
@@ -2589,7 +2668,8 @@ struct Element<'a> {
 fn reads_the_device(body: &Body, e: ExprId, ctx: &Lowering<'_>) -> bool {
     body.walk_from(e).into_iter().any(|x| match body.expr(x) {
         Expr::Name(n) => {
-            ctx.signals.contains(n)
+            !body.is_local(x)
+                && ctx.signals.contains(n)
                 && matches!(
                     ctx.ws.resolve(ctx.unit, n),
                     crate::resolve::Resolution::Local(d)
@@ -2779,21 +2859,38 @@ fn lower_element(
     // writes it; where this use of a view holds the signal under another
     // name, the element says so, and the browser reads and sets that one.
     // Written here, at compile time, so no handler reaches another instance.
-    let mut instances: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut instances: BTreeMap<String, String> = BTreeMap::new();
     for a in attrs.iter().filter(|a| a.event().is_some()) {
         let AttrValue::Expr(handler) = &a.value else {
             continue;
         };
-        for e in body.walk_from(*handler) {
-            if let Expr::Name(n) = body.expr(e)
-                && ctx.signals.contains(n)
-                && let Some(to) = ctx.names.get(n)
-                && to != n
-            {
-                instances.insert(n, to);
+        // Its body's own, those a function that the body declares reads for it among them.
+        let hir = ctx.hirs[ctx.unit];
+        let own = crate::lexical::reached(ctx.sigs, hir, ctx.decl, &ctx.types, *handler);
+        let own = (own.into_iter()).filter_map(|(n, b)| Some((n, ctx.held.get(&b)?.clone())));
+        // Those of a module.
+        let of_a_module = body.walk_from(*handler).into_iter().filter_map(|e| {
+            let Expr::Name(n) = body.expr(e) else {
+                return None;
+            };
+            let read = !body.is_local(e) && ctx.signals.contains(n);
+            read.then(|| Some((n.clone(), ctx.names.get(n)?.clone())))?
+        });
+        for (n, to) in own.chain(of_a_module) {
+            // The element says it once, for each handler it has.
+            if instances.get(&n).is_some_and(|other| *other != to) {
+                out.push(Chunk::Dynamic(Part::Blocked {
+                    reason: format!(
+                        "what this element's handlers read as the signal `{n}`, in their own code or in \
+                         a function that they call, is two signals: give one of them another name"
+                    ),
+                    at: format!("<{tag}>"),
+                }));
             }
+            instances.insert(n, to);
         }
     }
+    instances.retain(|n, to| n != to);
     if !instances.is_empty() {
         let json = serde_json::to_string(&instances).expect("names serialize");
         out.push(Chunk::Static(format!(
@@ -3128,7 +3225,8 @@ fn compose(
     // A predicate it asks of its reader is read by the name a host answers,
     // as a page's and a layout's is (ADR-0307): as written, no document held
     // a value for it, and its page's plan named nothing it asked.
-    let mut names = asked_predicates(ctx.hirs, ctx.ws, ctx.sigs, def.unit);
+    let names = asked_predicates(ctx.hirs, ctx.ws, ctx.sigs, def.unit);
+    let mut given_as: BTreeMap<String, String> = BTreeMap::new();
     let mut fixed = BTreeMap::new();
     let mut through_a_member = ctx.given.clone();
     let mut props = Vec::new();
@@ -3157,7 +3255,7 @@ fn compose(
             through_a_member.insert(path.clone());
         }
         props.push((e, path.clone()));
-        names.insert(p.name.clone(), path);
+        given_as.insert(p.name.clone(), path);
     }
     // Its own signals, and the signals it provides: each use holds its own,
     // named so no source can write it (ADR-0144). Each row of a loop would
@@ -3226,7 +3324,7 @@ fn compose(
             args: decl
                 .params
                 .iter()
-                .filter_map(|p| Some((p.name.clone(), names.get(&p.name)?.clone())))
+                .filter_map(|p| Some((p.name.clone(), given_as.get(&p.name)?.clone())))
                 .collect(),
             elements: ix.elements,
             deepest: 0,
@@ -3241,7 +3339,7 @@ fn compose(
     }
     let origin = (def.unit, DeclId(def.decl));
     let mut provided = ctx.provided.clone();
-    let mut signals = BTreeSet::new();
+    let mut held: BTreeMap<ExprId, String> = BTreeMap::new();
     for (name, init, declared) in own {
         let Expr::Let { ty: Some(t), .. } = view.expr(declared) else {
             continue;
@@ -3255,10 +3353,9 @@ fn compose(
             ty: InstanceType::Written(*t),
             within: ix.blocks.clone(),
         });
-        names.insert(name.clone(), fresh);
-        signals.insert(name);
+        held.insert(declared, fresh);
     }
-    for (name, signal, value) in gives {
+    for (name, signal, value, _) in gives {
         let fresh = ix.rename(&name);
         ix.instances.push(Instance {
             name: fresh.clone(),
@@ -3268,24 +3365,19 @@ fn compose(
             ty: InstanceType::Declared(signal),
             within: ix.blocks.clone(),
         });
-        names.insert(name.clone(), fresh.clone());
         provided.insert(signal, fresh);
-        signals.insert(name);
     }
     // A signal provided around it is the nearest `provide`'s instance. With
     // none, as in a view's own template, it is read by its name: a page that
     // provides nothing a view it uses needs is refused (PW5305).
     let types = crate::infer::Types::of_decl(ctx.sigs, ctx.hirs[def.unit], DeclId(def.decl), view);
-    for (name, signal) in signals_named(ctx.hirs, ctx.ws, def.unit, types.lexical(), view) {
-        if signals.contains(&name) {
-            continue;
-        }
-        let instance = ctx.provided.get(&signal).cloned().unwrap_or(name.clone());
-        names.insert(name.clone(), instance);
-        signals.insert(name);
-    }
-    // A signal of a parameter's name is what its markup reads.
-    fixed.retain(|name, _| !signals.contains(name));
+    let of_modules: Vec<(String, String)> = signals_named(ctx.hirs, ctx.ws, def.unit, view)
+        .into_iter()
+        .map(|(name, signal)| {
+            let instance = provided.get(&signal).cloned();
+            (name.clone(), instance.unwrap_or(name))
+        })
+        .collect();
     if !ix.views.contains(&def) {
         ix.views.push(def);
     }
@@ -3302,11 +3394,19 @@ fn compose(
         around: ctx.around.clone(),
         in_layout: ctx.in_layout,
         provided,
-        signals,
+        signals: BTreeSet::new(),
+        held: BTreeMap::new(),
         given: through_a_member,
     };
+    // Under a name of its own each time it is used (ADR-0144), and its markup reads each name as
+    // what came before gave it to (ADR-0486).
+    let written = crate::page_names::Names::of(decl, view);
+    let reads = inner.at_each_place(view, &written, &of_modules, |name, at| match at {
+        Some(at) => held.get(&at).cloned(),
+        None => given_as.get(name).cloned(),
+    });
     for root in roots_of(view) {
-        lower_node(view, root, &inner, ix, out);
+        lower_node(view, root, &reads[&written.place(root)], ix, out);
     }
 }
 
@@ -3482,8 +3582,11 @@ fn lower_block_at(
         // 7), read by the path the compiler names, as a computed subject is
         // (ADR-0229); the plan says who computes it, and refuses one no one
         // does.
-        let computed = value_path(body, each.list).is_none();
-        let collection = value_path(body, each.list).unwrap_or_default();
+        let list = crate::lexical::path_root(body, each.list);
+        let collection = value_path(body, each.list)
+            .filter(|_| !list.is_some_and(|name| ctx.is_its_modules(body, name)));
+        let computed = collection.is_none();
+        let collection = collection.unwrap_or_default();
         let browsers = inputs_of(body, each.list, ctx);
         if computed
             && (browsers.is_empty() || !browsers.iter().all(|(name, _)| ctx.signals.contains(name)))

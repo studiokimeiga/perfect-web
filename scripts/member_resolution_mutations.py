@@ -36,8 +36,8 @@ MUTANTS = [
     (
         "the calling module is not asked",
         SIGNATURES,
-        "                    .filter(|s| self.sees(module, receiver, name, s));\n",
-        "                    .filter(|s| self.sees(None, receiver, name, s));\n",
+        "                    (several.iter().copied()).filter(|s| self.sees(from, receiver, name, s));\n",
+        "                    (several.iter().copied()).filter(|s| self.sees(None, receiver, name, s));\n",
     ),
     (
         "an import is not seen",
@@ -60,19 +60,19 @@ MUTANTS = [
     (
         "an ambiguous member is not refused",
         VALUES,
-        "            Some(r) if !self.sigs.member_choices(self.module(), r, name).is_empty() => {\n",
-        "            Some(r) if false && !self.sigs.member_choices(self.module(), r, name).is_empty() => {\n",
+        "            Some(r) if !self.sigs.member_choices(self.owner(), r, name).is_empty() => {\n",
+        "            Some(r) if false && !self.sigs.member_choices(self.owner(), r, name).is_empty() => {\n",
     ),
     (
-        "the value relations ask as no module",
+        "the value relations ask as no declaration",
         VALUES,
-        "        self.ws.module_of(self.at).map(|m| m.name.as_str())\n",
-        "        self.ws.module_of(self.at).map(|m| m.name.as_str()).filter(|_| false)\n",
+        "            unit: self.at,\n            decl: self.body.owner.0,\n        })\n",
+        "            unit: self.at,\n            decl: self.body.owner.0,\n        })\n        .filter(|_| false)\n",
     ),
     (
-        "the inference asks as no module",
+        "the inference asks as no declaration",
         INFER,
-        "        self.sigs.member_in(self.module.as_deref(), ty, name)\n",
+        "        self.sigs.member_in(self.at, ty, name)\n",
         "        self.sigs.member_in(None, ty, name)\n",
     ),
     (

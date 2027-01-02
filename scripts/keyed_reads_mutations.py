@@ -50,8 +50,8 @@ MUTANTS = [
     (
         "a signal argument is not planned as the binding's key",
         PLAN,
-        "                    keyed_by.push(n.clone());\n",
-        "                    let _ = &keyed_by;\n",
+        "                    keyed_by.push(named.clone());\n                    named\n",
+        "                    let _ = &keyed_by;\n                    named\n",
     ),
     (
         "an older read is applied",

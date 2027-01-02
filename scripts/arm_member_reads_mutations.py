@@ -116,14 +116,20 @@ MUTANTS = [
     (
         "a part's own name is cut",
         PROGRAM,
-        " && !around.ends_with('~') && !in_a_text;\n",
-        " && !in_a_text;\n",
+        "            && !around.ends_with('~')\n",
+        "",
+    ),
+    (
+        "any word after a `~` is a name that the compiler made",
+        PROGRAM,
+        "        let renamed = made_here(&after[..made])\n",
+        "        let renamed = (made_here(&after[..made]) || made > 0 && &after[..made] != \"ui\")\n",
     ),
     (
         "a text that is quoted loses what looks like a renamed name",
         PROGRAM,
-        " && !around.ends_with('~') && !in_a_text;\n",
-        " && !around.ends_with('~');\n",
+        "            && !in_a_text;\n",
+        "            && (!in_a_text || true);\n",
     ),
     (
         "a mark alone begins a text",

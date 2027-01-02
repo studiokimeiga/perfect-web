@@ -1,0 +1,173 @@
+module spelled.shop
+
+import List
+import String
+
+opaque type InteractionId = String
+type Shop = Shop { name: String, count: Int, note: Option<String> }
+type Pt = Pt { x: Int, y: Int }
+type Size = Small | Large(Int) | Both(Int, String)
+
+fn open(s: Shop) -> Int !{} { s.count + 5 }
+
+fn find(n: Int) -> Option<Pt> !{} { if n > 0 { Some(Pt { x: n, y: 7 }) } else { None } }
+
+fn sized(n: Int) -> Size !{} {
+    if n > 9 { Large(n) } else { if n > 5 { Both(n, "b") } else { Small } }
+}
+
+fn halved(n: Int) -> Result<Int, String> !{} {
+    if n > 100 { Err("too big") } else { Ok(n / 2) }
+}
+
+fn blocks(n: Int) -> Int !{} {
+    let first = find(n)
+    let mut total = 0
+    if n > 2 {
+        let inner = n * 2
+        total = total + inner
+    } else {
+        let other = Pt { x: 1, y: n }
+        total = total + other.y
+    }
+    match first {
+        Some(pt) => { total = total + pt.y }
+        None => { total = total - 1 }
+    }
+    for row in [1, 2, 3] {
+        let twice = row * 2
+        total = total + twice
+    }
+    total
+}
+
+fn values(n: Int) -> Int !{} {
+    let next: fn(Int) -> Int = (each) => each + 1
+    let sum: fn(Int, Int) -> Int = (left, right) => left + right
+    let pts = [Pt { x: 1, y: 2 }, Pt { x: n, y: 4 }]
+    let ys = List.map(List.map(pts, (pt) => pt.y), next)
+    let folded = List.fold(ys, 0, (so_far, y) => so_far + y)
+    next(sum(folded, n))
+}
+
+fn sizes(n: Int) -> String !{} {
+    match sized(n) {
+        Small => "small"
+        Large(wide) => "large {wide}"
+        Both(wide, label) => "{label} {wide}"
+    }
+}
+
+fn tried(n: Int) -> Result<Int, String> !{} {
+    let half = halved(n)?
+    if half > 20 { return Err("half of {half}") }
+    let quarter = halved(half)?
+    Ok(quarter)
+}
+
+public query shops() -> List<Shop>
+    freshness 5.minutes
+    cache     shared
+{
+    let names = ["a", "b"]
+    List.map(names, (name) => {
+        let size = String.length(name)
+        Shop { name, count: size, note: Some(name) }
+    })
+}
+
+public query one() -> Shop
+    freshness 5.minutes
+    cache     shared
+{
+    let note = Some("x")
+    let up: fn(Int) -> Int = (by) => by + 1
+    Shop { name: "one", count: up(6), note }
+}
+
+fn raised(s: Shop, by: Int) -> Shop !{} {
+    let more = s.count + by
+    Shop { name: s.name, count: more, note: s.note }
+}
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by InteractionId
+    optimistic    one() as shown => raised(shown, k)
+    invalidates   one()
+{
+    let doubled = k * 2
+    if doubled > 50 { Err("big {doubled}") } else { Ok(doubled) }
+}
+
+page Spelled() {
+    route "/spelled"
+
+    signal picked: Int = 0
+    signal query_text: String = ""
+    // Which nothing reads, so one of the others may have its name.
+    signal spare: Int = 0
+
+    let all = query shops()
+    let only = query one()
+
+    view {
+        <title>Spelled</title>
+        <main>
+            <p>{only.name} {open(only)} {only.open}</p>
+            <p>{List.fold([1, 2], 0, (so_far, each) => so_far + each) + only.count}</p>
+            {#each all as shop (shop.name)}
+                <p>{shop.name} {shop.count}</p>
+                <button type="button" on:press={() => { picked = shop.count }}>Pick</button>
+                {#match shop.note}
+                {:Some(text)}<b>{text}</b>
+                {:None}<i>none</i>
+                {/match}
+            {/each}
+            <button type="button" on:press={() => {
+                let step: fn(Int) -> Int = (by) => by + 1
+                let now = step(only.count)
+                picked = now
+            }}>Step</button>
+            <button type="button" on:press={() => {
+                let ask: fn(Int) -> Result<Int, String> = (x) => Ok(x)
+                match ask(1) {
+                    Ok(got) => { picked = got }
+                    Err(why) => { query_text = why }
+                }
+            }}>Ask</button>
+            <button type="button" on:press={() => {
+                let amount = picked + 1
+                match add(amount) {
+                    Ok(_) => { picked = amount }
+                    Err(why) => { query_text = why }
+                }
+            }}>Add</button>
+            <button type="button" on:press={() => {
+                let wanted = picked * 2
+                match add(wanted) {
+                    Ok(_) => navigate Elsewhere()
+                    Err(why) => { query_text = why }
+                }
+            }}>Leave</button>
+            <button type="button" on:press={() => {
+                let seen = only.name
+                let held = only
+                query_text = "{seen} {held.count}"
+            }}>Read</button>
+            <input aria-label="Text" bind:value={query_text}>
+            <p>{picked + 1} {query_text}</p>
+        </main>
+    }
+}
+
+page Elsewhere() {
+    route "/elsewhere"
+
+    let only = query one()
+
+    view {
+        <title>Elsewhere</title>
+        <main><p>{blocks(only.count)} {values(only.count)} {sizes(only.count)}</p></main>
+    }
+}

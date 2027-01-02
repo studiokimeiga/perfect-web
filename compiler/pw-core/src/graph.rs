@@ -170,7 +170,8 @@ pub struct Edge {
     pub from: String,
     pub to: String,
     pub kind: EdgeKind,
-    /// The arguments as written, in the order of their parameters.
+    /// The arguments in the order of their parameters: as written in a clause, and as [`keyed`]
+    /// says them in a body.
     pub key: Vec<String>,
 }
 
@@ -311,7 +312,7 @@ impl Graph {
                     || (decl.kind == DeclKind::Materialize && decl.ret.is_some()))
                     && let Some(body_id) = decl.body
                 {
-                    for (name, key) in queried(hir.body(body_id)) {
+                    for (name, key) in keyed(hir, id, hir.body(body_id)) {
                         g.push_edge(&from, &name, EdgeKind::Reads, key, resolve(&name));
                     }
                 }
@@ -324,7 +325,8 @@ impl Graph {
                     && let Some(body_id) =
                         hirs[layout.unit].decl(crate::hir::DeclId(layout.decl)).body
                 {
-                    for (name, key) in queried(hirs[layout.unit].body(body_id)) {
+                    let (lhir, at) = (hirs[layout.unit], crate::hir::DeclId(layout.decl));
+                    for (name, key) in keyed(lhir, at, lhir.body(body_id)) {
                         let target = resolve_from(ws, &by_def, layout.unit, &name);
                         g.push_edge(&from, &name, EdgeKind::Reads, key, target);
                     }
@@ -736,49 +738,116 @@ fn varies_by(decl: &Decl) -> Vec<Dimension> {
 /// key — indistinguishable from `query Cart()`, which is an edge to every cart
 /// rather than to one session's. The label is a description of the key, so it
 /// renders the shape rather than resolving it.
-fn key_text(body: &crate::hir::Body, id: crate::hir::ExprId) -> String {
+fn key_text(
+    body: &crate::hir::Body,
+    id: crate::hir::ExprId,
+    named: &dyn Fn(crate::hir::ExprId, &str) -> String,
+) -> String {
     use crate::hir::Expr;
     match body.expr(id) {
-        Expr::Name(n) => n.clone(),
-        Expr::Field { base, name } => format!("{}.{name}", key_text(body, *base)),
+        Expr::Name(n) => named(id, n),
+        Expr::Field { base, name } => format!("{}.{name}", key_text(body, *base, named)),
         Expr::Call { callee, args } => {
-            let inner: Vec<String> = args.iter().map(|a| key_text(body, a.value)).collect();
-            format!("{}({})", key_text(body, *callee), inner.join(", "))
+            let inner = args.iter().map(|a| key_text(body, a.value, named));
+            let inner: Vec<String> = inner.collect();
+            format!("{}({})", key_text(body, *callee, named), inner.join(", "))
         }
+        Expr::Keyword { .. } => match a_query(body, id) {
+            Some((name, args)) => {
+                let args = args.iter().map(|a| key_text(body, *a, named));
+                format!("{name}({})", args.collect::<Vec<_>>().join(", "))
+            }
+            None => "_".to_string(),
+        },
         Expr::Literal(l) => format!("{l:?}"),
         _ => "_".to_string(),
     }
 }
 
-/// `let menu = query Menu(id)` in a page body -> `("Menu", ["id"])`.
-/// The resources a body READS: `let menu = query Menu(id)`.
+/// **Each resource that a body reads, and the key it asks it with**, `let menu = query Menu(id)` as
+/// `("Menu", ["id"])`.
 ///
-/// Shared with `contract.rs`, which needs the same list for a page's component
-/// dependencies. A second finder would agree until one of them learned about a
-/// new form.
-pub(crate) fn queried(body: &crate::hir::Body) -> Vec<(String, Vec<String>)> {
+/// A key names a parameter of the declaration, and says of a local what its `let` makes it of
+/// (ADR-0486): `Item(Which(id))` is `let a = query Which(id)` and then `query Item(a)`, whatever the
+/// local is called. Who reads an edge looks for the key among the declaration's parameters, by name,
+/// to find which of its entries an event reaches, and takes what it does not find there for any.
+/// Until 2027-01-01 a key said the local's own name, and `let id = query Which(id)` and then
+/// `query Item(id)` was there as `Item` asked with the parameter: a change to the item that `Which`
+/// answered left the document built from it as it was, for good.
+///
+/// Of a local that no `let` makes once and for all, a signal, a `let mut`, what a function is given or
+/// an arm binds, it says `_`, any; and of one whose words would be longer than a person reads.
+fn keyed(hir: &Hir, id: crate::hir::DeclId, body: &crate::hir::Body) -> Vec<(String, Vec<String>)> {
     use crate::hir::Expr;
-    let mut out = Vec::new();
-    for id in body.walk() {
-        let Expr::Keyword {
-            keyword,
-            modifiers,
-            args,
+    use crate::lexical::{Binder, Lexical};
+    const LONGEST: usize = 160;
+    let lexical = Lexical::build_in(hir, id).unwrap_or_default();
+    let mut made: BTreeMap<Binder, String> = BTreeMap::new();
+    let said = |made: &BTreeMap<Binder, String>, at, written: &str| match lexical.binder(at) {
+        None | Some(Binder::Param(_)) => written.to_string(),
+        Some(local) => made.get(&local).cloned().unwrap_or_else(|| "_".into()),
+    };
+    let mutable = |pat| {
+        matches!(
+            body.pat(pat),
+            crate::hir::Pattern::Bind { mutable: true, .. }
+        )
+    };
+    // In the order written: what a `let` is made of was made before it. A signal is `mut` too.
+    for at in body.walk() {
+        let Expr::Let {
+            pat: Some(pat),
+            init: Some(init),
             ..
-        } = body.expr(id)
+        } = body.expr(at)
         else {
             continue;
         };
-        if !crate::hir::reads_a_declaration(keyword) {
+        if mutable(*pat) {
             continue;
         }
-        let Some(name) = modifiers.first() else {
-            continue;
-        };
-        let key = args.iter().map(|a| key_text(body, *a)).collect();
-        out.push((name.clone(), key));
+        let of = key_text(body, *init, &|at, written| said(&made, at, written));
+        if of.len() <= LONGEST {
+            made.insert(Binder::Pattern(*pat), of);
+        }
     }
-    out
+    let key = |args: &[crate::hir::ExprId]| {
+        let of = |a: &crate::hir::ExprId| key_text(body, *a, &|at, n| said(&made, at, n));
+        args.iter().map(of).collect()
+    };
+    (queried(body).into_iter())
+        .map(|(name, args)| (name.to_string(), key(args)))
+        .collect()
+}
+
+/// Each `query Menu(id)` and `subscription ..` in a body: its name, and what it is given.
+fn queried(body: &crate::hir::Body) -> Vec<(&str, &[crate::hir::ExprId])> {
+    (body.walk().into_iter())
+        .filter_map(|id| a_query(body, id))
+        .collect()
+}
+
+fn a_query(
+    body: &crate::hir::Body,
+    id: crate::hir::ExprId,
+) -> Option<(&str, &[crate::hir::ExprId])> {
+    let crate::hir::Expr::Keyword {
+        keyword,
+        modifiers,
+        args,
+        ..
+    } = body.expr(id)
+    else {
+        return None;
+    };
+    let asks = crate::hir::reads_a_declaration(keyword);
+    (modifiers.first().filter(|_| asks)).map(|name| (name.as_str(), args.as_slice()))
+}
+
+/// The resources a body reads, by the name each is asked by: `contract.rs` needs the same list for
+/// what a page is made of, and a second finder would agree until one of them learned of a new form.
+pub(crate) fn asked(body: &crate::hir::Body) -> impl Iterator<Item = String> {
+    (queried(body).into_iter()).map(|(name, _)| name.to_string())
 }
 
 // --- rules ---------------------------------------------------------------

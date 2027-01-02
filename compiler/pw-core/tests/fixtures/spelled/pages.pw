@@ -1,0 +1,80 @@
+module spelled.pages
+
+import String
+
+// What a page holds by name: what it is given, what its queries answer, its own signals, one it
+// provides and one the device keeps. Any two of them may be spelled alike.
+
+type Shown = Shown { name: String, count: Int }
+
+signal tone: String
+
+signal theme: String = "light"
+    storage  device "theme"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+public query found(at: String) -> Shown
+    freshness     5.minutes
+    cache         shared
+    on_key_change supersede
+{ Shown { name: "{at}!", count: 2 } }
+
+public query plain() -> Int
+    freshness 5.minutes
+    cache     shared
+{ 1 }
+
+view Toned() {
+    <i>{tone}</i>
+}
+
+view Themed(text: String) {
+    provide tone = "inner"
+    signal open: Bool = false
+    <section>
+        <b>{text} {theme}</b>
+        <button type="button" on:press={() => { open = !open }}>{#if open}<p>open</p>{/if}</button>
+        <Toned />
+    </section>
+}
+
+layout Framed {
+    let within = query plain()
+    signal wide: Bool = true
+
+    view {
+        <header>{within}{#if wide}<p>{theme}</p>{/if}</header>
+        <slot />
+    }
+}
+
+page Given(slug: String) {
+    route  "/given/{slug}"
+    layout Framed
+    fragment near "/" => "here", "/far" => "there"
+
+    let asked = query found(slug)
+    signal near: String = "here"
+    let again = query found(near)
+    let others = query plain()
+    provide tone = "outer"
+    signal pressed: Int = 0
+    signal kept: String = ""
+
+    view {
+        <title>{asked.name}</title>
+        <main title={again.name}>
+            <p>{slug} {asked.name} {again.name} {near} {others} {String.trim(asked.name)}</p>
+            {#if asked.count > 1}<p>{again.count}</p>{/if}
+            <button type="button" on:press={() => { pressed = pressed + asked.count }}>
+                {pressed}
+            </button>
+            <button type="button" on:press={() => { kept = again.name }}>{kept}</button>
+            <Themed text={asked.name} />
+            <Themed text={near} />
+            <Toned />
+        </main>
+    }
+}

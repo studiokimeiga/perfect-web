@@ -1,0 +1,28 @@
+// `zq`, or `t`.
+module t
+
+opaque type Press = String
+type Prefs = Prefs { theme: String }
+
+signal theme: String = ""
+    storage  device "theme"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+command send(text: String) -> Result<String, String>
+    requires Anyone
+    idempotent_by Press
+{ Ok("sent") }
+
+page P() {
+    route "/p"
+    signal draft: String = ""
+    signal zq: Prefs = Prefs { theme: "a" }
+    view {
+        <title>t</title>
+        <main><button type="button" on:press={() => {
+            match send(zq.theme) { Ok(_) => { draft = "" } Err(_) => { draft = "" } }
+        }}>{draft}</button></main>
+    }
+}

@@ -783,7 +783,7 @@ impl<'a> Place<'a> {
     fn is_nowhere(&self, line: ExprId) -> bool {
         match self.body.expr(line) {
             // A body not written yet.
-            Expr::Name(name) => name != "todo",
+            Expr::Name(_) => !self.body.is_a_placeholder(line),
             Expr::Literal(Literal::Unit)
             | Expr::Let { .. }
             | Expr::Keyword { .. }

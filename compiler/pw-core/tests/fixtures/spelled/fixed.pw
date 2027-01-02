@@ -1,0 +1,97 @@
+module spelled.fixed
+
+// What a view is given as a value that the source writes (ADR-0482), beside everything of its own
+// that may have that name: a signal, a row's, an arm's, and what a handler binds.
+
+signal tone: String
+
+signal kept: Int = 0
+    storage  device "kept"
+    privacy  Device
+    conflict last_write_wins
+    version  1
+
+public query rows(at: String) -> List<String>
+    freshness     5.minutes
+    cache         shared
+    on_key_change supersede
+{ ["{at}"] }
+
+fn twice(n: Int) -> Int !{} { n * 2 }
+
+view Counts(from: Int, label: String, wide: Bool) {
+    signal at: Int = from
+    signal last: Option<Int> = Some(from)
+    <section title={label}>
+        <button type="button" on:press={() => { let step = from; at = at + twice(step); last = Some(step) }}>
+            {label} {at}
+        </button>
+        {#if wide}<p>{from}</p>{/if}
+        {#match last}
+            {:Some(was)}<i>{was} {label}</i>
+            {:None}<b>{label}</b>
+        {/match}
+        <button type="button" on:press={() => { kept = from }}>{kept}</button>
+    </section>
+}
+
+view Says(text: String) {
+    provide tone = text
+    <Hears before="a" />
+}
+
+view Hears(before: String) {
+    <em title={before}>{tone} {before}</em>
+}
+
+view Labels(of: String, before: String) {
+    <em title={before}>{of} {before}</em>
+}
+
+page Fixes(slug: String) {
+    route "/fixed/{slug}"
+
+    let all = query rows(slug)
+    provide tone = "page"
+    signal open: Bool = false
+
+    view {
+        <title>t</title>
+        <main>
+            <Counts from={3} label="Add" wide={open} />
+            <Counts from={7} label="Of it" wide />
+            <Says text="outer" />
+            <ul>{#each all as each (each)}<li><Labels of={each} before="b" /></li>{/each}</ul>
+            <Hears before={slug} />
+            <button type="button" on:press={() => open = !open}>{open}</button>
+        </main>
+    }
+}
+
+// Markup that stands before what may have its names.
+view Turns(at: String, from: String) {
+    <i>{at} {from}</i>
+    signal seen: String = from
+    <button type="button" on:press={() => seen = at}>{seen}</button>
+    signal then: String = "then"
+    <button type="button" on:press={() => { let was = seen; seen = then; then = was }}>{then} {at}</button>
+}
+
+page Early(slug: String) {
+    route "/early/{slug}"
+
+    signal first: String = "first"
+    signal second: String = "second"
+
+    view {
+        <title>t</title>
+        <main>
+            <p>{slug} {first}</p>
+            <Turns at={slug} from="early" />
+            <button type="button" on:press={() => { first = slug; second = first }}>{kept}</button>
+        </main>
+    }
+
+    let late = query rows(slug)
+    signal after: Int = 0
+}

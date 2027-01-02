@@ -1,0 +1,15 @@
+// `zq`, or `docs`.
+// PW6601 a template part the renderer cannot render: module_value_list.V~ui: `{#each docs as d (d)}`: `{#each}` reads its list by path, and `docs` is computed
+// PW6601 a template part the renderer cannot render: module_value_list.Home~ui: `{#each docs as d (d)}`: `{#each}` reads its list by path, and `docs` is computed
+module module_value_list
+
+let docs: List<String> = ["a", "b"]
+view V() { <ul>{#each docs as d (d)}<li>{d}</li>{/each}</ul> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

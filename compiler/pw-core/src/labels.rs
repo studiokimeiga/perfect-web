@@ -1344,14 +1344,9 @@ impl<'a> Labels<'a> {
 
     /// The module signal `e` names, where no binding here hides it.
     fn signal_at(&self, body: &Body, e: ExprId) -> Option<DefId> {
-        if !matches!(body.expr(e), Expr::Name(_) | Expr::Field { .. })
-            || !self.types.lexical().unbound_path(body, e)
-        {
-            return None;
-        }
-        let unit = self.sigs.unit_of(self.module)?;
+        let path = body.declared_path(e)?;
         self.sigs
-            .signal_named(unit, &crate::infer::path_of(body, e))
+            .signal_named(self.sigs.unit_of(self.module)?, &path)
     }
 
     /// **The label of the module's signal `path` names**: the device's
@@ -4207,7 +4202,7 @@ impl<'a> Labels<'a> {
     /// only that.
     fn tells_nothing(&self, body: &Body, id: ExprId) -> bool {
         use crate::values::{bare_case, case_named_at};
-        let (ws, lexical) = (self.sigs.workspace(), self.types.lexical());
+        let ws = self.sigs.workspace();
         let empty = |(def, case): (DefId, usize)| {
             let cases = self.sigs.type_decl(def).and_then(|t| t.variants.as_ref());
             cases
@@ -4217,18 +4212,19 @@ impl<'a> Labels<'a> {
         let at = self.sigs.unit_of(self.module);
         match body.expr(id) {
             Expr::List { items } => items.is_empty(),
-            Expr::Name(n) if lexical.binder(id).is_none() => {
+            Expr::Name(n) if !body.is_local(id) => {
                 n == "None"
                     || at
                         .and_then(|at| bare_case(self.sigs, ws, at, n))
                         .is_some_and(empty)
             }
             Expr::Name(_) => {
-                let kept = lexical.binder(id).and_then(|b| self.lets.get(&b));
+                let named = self.types.lexical().binder(id);
+                let kept = named.and_then(|b| self.lets.get(&b));
                 kept.is_some_and(|init| self.tells_nothing(body, *init))
             }
             Expr::Field { .. } => {
-                let case = at.and_then(|at| case_named_at(self.sigs, ws, at, body, lexical, id));
+                let case = at.and_then(|at| case_named_at(self.sigs, ws, at, body, id));
                 matches!(case, Some(CaseNamed::Case(def, case)) if empty((def, case)))
             }
             _ => false,
@@ -4423,12 +4419,7 @@ impl<'a> Labels<'a> {
     /// is also a parameter, `t.with_it` is no path. Until 2026-12-29 it was one
     /// here, and what the parameter held was given to nothing.
     fn declared_at(&self, body: &Body, id: ExprId) -> Option<&'a Signature> {
-        match body.expr(id) {
-            Expr::Name(_) | Expr::Field { .. } if self.types.lexical().unbound_path(body, id) => {
-                self.declaration_named(&crate::infer::path_of(body, id))
-            }
-            _ => None,
-        }
+        self.declaration_named(&body.declared_path(id)?)
     }
 
     /// Where the binding a name means where `use_` writes it acquired its
@@ -4534,8 +4525,8 @@ impl<'a> Labels<'a> {
             Expr::Field { base, .. } => {
                 // A module's signal has the same label through its qualified
                 // path. A lexical record with that prefix keeps its own value.
-                if self.types.lexical().unbound_path(body, id)
-                    && let Some(label) = self.signal(&crate::infer::path_of(body, id))
+                if let Some(path) = body.declared_path(id)
+                    && let Some(label) = self.signal(&path)
                 {
                     return label;
                 }

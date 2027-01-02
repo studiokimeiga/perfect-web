@@ -26,6 +26,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::hir::{Body, DeclId, DeclKind, Expr, ExprId, Hir, Pattern};
+use crate::lexical::{Binder, is_a_signals};
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
 use crate::resolved::ResolvedType;
 use crate::signatures::{Receiver, Signatures};
@@ -1523,9 +1524,19 @@ fn planned_streams(
         for a in args {
             let given = params.contains(a) || (a.ends_with("()") && !a.contains('.'));
             if !given {
+                // What hides a parameter is held under a name made of the one written.
+                let held = a.split(['.', '(']).next().unwrap_or(a);
+                let written = held.split('~').next().unwrap_or(held);
+                let named = |name: &str| params.iter().any(|p| p == name);
+                let which = match named(written) && !named(held) {
+                    true => format!(
+                        "not the page's parameter `{written}` but another value of that name: a \
+                         stream is asked with a page parameter or an invocation-context call"
+                    ),
+                    false => "neither a page parameter nor an invocation-context call".into(),
+                };
                 return Err(format!(
-                    "stream {id}'s query is given `{a}`, which is neither a page parameter nor \
-                     an invocation-context call"
+                    "stream {id}'s query is given `{a}`, which is {which}"
                 ));
             }
         }
@@ -1671,7 +1682,7 @@ pub(crate) fn query_bindings(
     ws: &Workspace,
     unit: usize,
     body: &Body,
-) -> Vec<(String, DefId, Vec<ExprId>)> {
+) -> Vec<(String, DefId, Vec<ExprId>, ExprId)> {
     let mut out = Vec::new();
     for e in body.walk() {
         let Expr::Let {
@@ -1700,7 +1711,7 @@ pub(crate) fn query_bindings(
         let Some(resource) = modifiers.first().and_then(|p| resolve_term(ws, unit, p)) else {
             continue;
         };
-        out.push((name.clone(), resource, args.clone()));
+        out.push((name.clone(), resource, args.clone(), e));
     }
     out
 }
@@ -1799,20 +1810,15 @@ fn plan(
     let params: Vec<String> = decl.params.iter().map(|p| p.name.clone()).collect();
     let page = crate::contract::component_id(hir, id);
 
-    // The page's own signals, by name: a query given one is read again, for
-    // the new key, when it changes (ADR-0152).
-    let page_signals: BTreeSet<String> = body
-        .signals
-        .iter()
-        .filter_map(|s| match body.expr(*s) {
-            Expr::Let { pat: Some(p), .. } => match body.pat(*p) {
-                Pattern::Bind { name, .. } => Some(name.clone()),
-                _ => None,
-            },
-            _ => None,
-        })
+    // A query given the page's own signal is read again, for the new key, when it changes
+    // (ADR-0152).
+    let lexical = crate::lexical::Lexical::build_in(hir, id).unwrap_or_default();
+    // Each of its values is held under a name of its own (ADR-0486).
+    let names = crate::page_names::Names::of(decl, body);
+    let mut found: Vec<(String, DefId, Vec<ExprId>)> = query_bindings(ws, unit, body)
+        .into_iter()
+        .map(|(name, resource, keys, at)| (names.held(at, &name), resource, keys))
         .collect();
-    let mut found = query_bindings(ws, unit, body);
     // The error that means the page is not found (ADR-0163), PW0342's to
     // hold to the page's queries.
     let not_found = crate::routes::not_found_case(ws, sigs, unit, decl)
@@ -1828,13 +1834,17 @@ fn plan(
         let mut args = Vec::new();
         let mut keyed_by = Vec::new();
         for k in keys {
+            let bound = lexical.binder(*k);
             args.push(match body.expr(*k) {
-                Expr::Name(n) if params.contains(n) => n.clone(),
-                Expr::Name(n) if page_signals.contains(n) => {
-                    keyed_by.push(n.clone());
-                    n.clone()
+                Expr::Name(n) if matches!(bound, Some(Binder::Param(_))) => n.clone(),
+                Expr::Name(n) if bound.is_some_and(|b| is_a_signals(body, b)) => {
+                    let named = names.by(bound, body).unwrap_or_else(|| n.clone());
+                    keyed_by.push(named.clone());
+                    named
                 }
-                Expr::Call { callee, args } if args.is_empty() => {
+                Expr::Call { callee, args }
+                    if args.is_empty() && body.declared_path(*callee).is_some() =>
+                {
                     format!("{}()", crate::infer::path_of(body, *callee))
                 }
                 _ => {
@@ -1888,19 +1898,23 @@ fn plan(
                 .body
                 .ok_or_else(|| format!("the layout `{}` has no body", ldecl.name))?,
         );
-        let own: BTreeSet<String> = signals_of(lbody).into_iter().map(|(n, ..)| n).collect();
+        let lexical = crate::lexical::Lexical::build_in(lhir, DeclId(def.decl)).unwrap_or_default();
         let mut planned = Vec::new();
-        for (name, resource, keys) in query_bindings(ws, def.unit, lbody) {
+        let names = crate::page_names::Names::of(ldecl, lbody);
+        for (name, resource, keys, at) in query_bindings(ws, def.unit, lbody) {
             let mut args = Vec::new();
             let mut keyed_by = Vec::new();
             for k in &keys {
                 args.push(match lbody.expr(*k) {
-                    Expr::Name(n) if own.contains(n) => {
-                        let named = crate::layouts::bound(&ldecl.name, n);
+                    Expr::Name(n) if lexical.binder(*k).is_some_and(|b| is_a_signals(lbody, b)) => {
+                        let own = names.by(lexical.binder(*k), lbody);
+                        let named = crate::layouts::bound(&ldecl.name, own.as_deref().unwrap_or(n));
                         keyed_by.push(named.clone());
                         named
                     }
-                    Expr::Call { callee, args } if args.is_empty() => {
+                    Expr::Call { callee, args }
+                        if args.is_empty() && lbody.declared_path(*callee).is_some() =>
+                    {
                         format!("{}()", crate::infer::path_of(lbody, *callee))
                     }
                     _ => {
@@ -1914,7 +1928,7 @@ fn plan(
             }
             let query = crate::resolve::declaration(hirs, resource)
                 .ok_or_else(|| format!("`{name}`'s query is declared nowhere"))?;
-            let named = crate::layouts::bound(&ldecl.name, &name);
+            let named = crate::layouts::bound(&ldecl.name, &names.held(at, &name));
             planned.push(Binding {
                 binding: named.clone(),
                 resource: component_id_of(hirs, resource)
@@ -2698,7 +2712,14 @@ fn plan(
             scope: crate::resume::page_scope(decl).to_string(),
             layout,
             predicates: asked.into_iter().collect(),
-            fragment: crate::address_fragment::declared(decl),
+            fragment: crate::address_fragment::declared(decl).map(|mut f| {
+                if let Some((written, _, at)) =
+                    signals_of(body).iter().rfind(|(n, ..)| *n == f.signal)
+                {
+                    f.signal = names.held(*at, written);
+                }
+                f
+            }),
             device: crate::device_store::held(hirs, ws, sigs, unit, id)?,
             prerender: false,
         },
@@ -2814,10 +2835,7 @@ fn computed_part(
     let typed_inputs = || -> Result<Vec<_>, String> {
         let mut typed = Vec::new();
         for (name, _) in inputs {
-            let t = body
-                .walk_from(expr)
-                .into_iter()
-                .find(|x| matches!(body.expr(*x), Expr::Name(n) if n == name))
+            let t = crate::lexical::read_from_around(body, types.lexical(), expr, name)
                 .and_then(|x| types.of(body, x))
                 .ok_or_else(|| format!("part {part}'s `{name}` has no type"))?;
             typed.push((name.clone(), t));
@@ -2960,9 +2978,7 @@ fn computed_part(
             &body.expr_span(expr),
         )
     } else {
-        body.walk_from(expr)
-            .into_iter()
-            .find(|x| matches!(body.expr(*x), Expr::Name(n) if n == name))
+        crate::lexical::read_from_around(body, types.lexical(), expr, name)
             .and_then(|x| types.of(body, x))
     }
     .ok_or_else(|| format!("part {part}'s `{name}` has no type"))?;

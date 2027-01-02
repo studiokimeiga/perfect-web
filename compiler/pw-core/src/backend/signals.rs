@@ -95,7 +95,7 @@ fn first_value(
     let (unit, decl_id) = instance.origin;
     let hir = cx.hirs[unit];
     let decl = hir.decl(decl_id);
-    // As its author wrote it: a composed view's is `open~2` in the template.
+    // As it is written, and not as the page holds it (ADR-0486).
     let name = instance.name.split('~').next().unwrap_or_default();
     let body = hir.body(
         decl.body

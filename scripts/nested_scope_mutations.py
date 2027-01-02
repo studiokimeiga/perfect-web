@@ -24,6 +24,11 @@ LABELS = ROOT / "compiler/pw-core/src/labels.rs"
 HIR = ROOT / "compiler/pw-core/src/hir.rs"
 LOWER = ROOT / "compiler/pw-core/src/lower.rs"
 CHECK = ROOT / "compiler/pw-core/src/check.rs"
+NESTED = ROOT / "compiler/pw-core/src/nested.rs"
+RESOLVE = ROOT / "compiler/pw-core/src/resolve.rs"
+NAMES = ROOT / "compiler/pw-core/src/names.rs"
+SIGNATURES = ROOT / "compiler/pw-core/src/signatures.rs"
+BACKEND = ROOT / "compiler/pw-core/src/backend/lower.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -96,13 +101,84 @@ MUTANTS = [
     (
         "a call's callee is local wherever the body binds its name",
         CHECK,
-        "                    Some(lx) if matches!(body.expr(*callee), Expr::Name(_)) => {",
-        "                    Some(lx) if false && matches!(body.expr(*callee), Expr::Name(_)) => {",
+        "                let unowned = !bound && bare_call_is_unowned(workspace, unit, &path, &declared);",
+        "                let unowned = !bound && bare_call_is_unowned(workspace, unit, &path, &{\n"
+        "                        let mut all = crate::resolve::local_bindings(body);\n"
+        "                        all.extend(declared.iter().cloned());\n"
+        "                        all\n"
+        "                    });",
+    ),
+    (
+        "a file names what is declared inside another declaration",
+        CHECK,
+        "        per_unit.extend(crate::nested::named_from_outside(workspace, hirs, i));\n",
+        "",
+    ),
+    (
+        "a declaration may not name what is inside it",
+        NESTED,
+        "            if !its_own {\n",
+        "            if !its_own || true {\n",
+    ),
+    (
+        "two of one name, each inside its own, are told twice",
+        NESTED,
+        "            if !its_own {\n",
+        "            if !within.contains(around) {\n",
+    ),
+    (
+        "the head of a path is taken for a nested declaration",
+        NESTED,
+        " && !qualifies.contains(&e) =>",
+        " =>",
+    ),
+    (
+        "a local is taken for a nested declaration of its name",
+        NESTED,
+        "        Expr::Name(n) if !body.is_local(e) && ",
+        "        Expr::Name(n) if ",
+    ),
+    (
+        "another module is given what is declared inside a declaration",
+        RESOLVE,
+        "        (!self.inside.contains_key(def)).then_some(*def)\n",
+        "        Some(*def)\n",
+    ),
+    (
+        "a module's mutable name is assigned through the binding that hides it",
+        NAMES,
+        "                assignable.remove(name);\n",
+        "",
+    ),
+    (
+        "a binding keeps the `mut` of an earlier one of its name",
+        NAMES,
+        "            mutable.remove(&n);\n",
+        "",
+    ),
+    (
+        "a function inside another is a member everywhere",
+        SIGNATURES,
+        "            inside(&s.definition).is_none_or(|around| {\n",
+        "            inside(&s.definition).filter(|_| false).is_none_or(|around| {\n",
+    ),
+    (
+        "a function inside another is a member nowhere",
+        SIGNATURES,
+        "                std::iter::successors(from, inside).any(|within| within == around)\n",
+        "                std::iter::successors(from, inside).any(|within| within == around && false)\n",
+    ),
+    (
+        "the backend asks for a member as no declaration",
+        BACKEND,
+        "                self.inlining.last().copied(),\n",
+        "                None,\n",
     ),
 ]
 
 TESTS = [
     ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "nested_scope"],
+    ["cargo", "test", "--quiet", "--locked", "-p", "pw-core", "--test", "assignments"],
 ]
 
 

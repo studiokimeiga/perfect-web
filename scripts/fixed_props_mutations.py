@@ -185,7 +185,7 @@ MUTANTS = [
     (
         "a signal hides a prop of its name",
         TEMPLATE,
-        "        if lexical.binder(id).is_some() || out.iter().any(|(n, _)| n == name) {",
+        "        if body.is_local(i) || out.iter().any(|(n, _)| n == name) {",
         "        if out.iter().any(|(n, _)| n == name) {",
     ),
     (
@@ -219,8 +219,8 @@ MUTANTS = [
     (
         "a signal's name is the prop of that name",
         TEMPLATE,
-        "    fixed.retain(|name, _| !signals.contains(name));\n",
-        "",
+        "            here.fixed.retain(|name, _| of_a_parameter(name));\n",
+        "            let _ = of_a_parameter;\n",
     ),
     # --- the branch it chooses
     (

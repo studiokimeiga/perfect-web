@@ -1,0 +1,25 @@
+// `zq`, or `held`.
+// PW5401 a `<stream>`'s `query` is a call of a query, whose state it shows
+module t
+
+public query held() -> Int
+    freshness 5.minutes
+    cache     shared
+    delivery  streamed
+    timeout   2.seconds
+{ 1 }
+
+page Home() {
+    route "/p"
+    let zq: fn() -> Int = () => 3
+    view {
+        <title>x</title>
+        <main>
+            <stream query={zq()}>
+                <placeholder><p>Waiting</p></placeholder>
+                <ready as={x}><p>{x}</p></ready>
+                <failed><p>Not now</p></failed>
+            </stream>
+        </main>
+    }
+}

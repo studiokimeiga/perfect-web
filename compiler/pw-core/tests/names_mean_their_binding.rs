@@ -3,6 +3,7 @@
 //! whatever a module or an import declares by the same spelling. Each test
 //! states one case, with a control.
 
+use pw_core::backend::wasm::Encoding;
 use pw_core::check::check_sources;
 
 fn program(src: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -258,6 +259,13 @@ fn store_built_with(
     change: impl Fn(&str) -> String,
     files: &[(&str, &str)],
 ) -> pw_core::build::Build {
+    store_build(change, files).expect("builds")
+}
+
+fn store_build(
+    change: impl Fn(&str) -> String,
+    files: &[(&str, &str)],
+) -> Result<pw_core::build::Build, String> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut units = Vec::new();
     let mut add = |path: std::path::PathBuf, src: String| {
@@ -295,7 +303,7 @@ fn store_built_with(
     for (name, src) in files {
         add(name.into(), src.to_string());
     }
-    pw_core::build::build(&units).expect("builds")
+    pw_core::build::build(&units).map_err(|e| format!("{e:?}"))
 }
 
 fn store_plan(b: &pw_core::build::Build) -> &pw_core::page_values::PageValues {
@@ -589,4 +597,450 @@ fn a_layouts_loop_is_the_same_on_every_page() {
         assert_eq!(laid.len(), 2, "the layout's and its view's: {loops:?}");
         assert!(laid.iter().all(|(_, b)| b != "line"), "{page}: {loops:?}");
     }
+}
+
+#[test]
+fn a_local_named_todo_is_its_value() {
+    // `todo` stands for work not written yet, and `{#each todos as todo}` reads a list. Any use
+    // of such a name was refused as work not written.
+    let src = "module t\n\nimport List\n\ntype Todo = Todo { text: String }\n\n\
+        fn titles(todos: List<Todo>) -> List<String> !{} { List.map(todos, (todo) => todo.text) }\n\n\
+        fn first(todo: Todo) -> Todo !{} { todo }\n\n\
+        view Todos(todos: List<Todo>) !{} {\n    <ul>\n        {#each todos as todo (todo.text)}\n            \
+        <li>{todo.text}</li>\n        {/each}\n    </ul>\n}\n";
+    assert_eq!(reported(&[("t.pw", src)]), Vec::<String>::new());
+    // And it is built, where a body that is `todo` alone is none yet.
+    let b = built_with(&[(
+        "n.pw",
+        "module n\n\npublic query same(todo: Int) -> Int !{}\n    freshness 5.minutes\n    \
+         cache shared\n{ todo }\n\npublic query later(n: Int) -> Int !{}\n    \
+         freshness 5.minutes\n    cache shared\n{ todo }\n",
+    )]);
+    let has_a_body = |id: &str| {
+        let (_, built) = b.components.iter().find(|(c, _)| c == id).expect(id);
+        matches!(built, pw_core::backend::component::Built::Component { .. })
+    };
+    assert!(has_a_body("n.same"));
+    assert!(!has_a_body("n.later"));
+}
+
+#[test]
+fn a_resource_names_what_it_acquired_as_it_likes() {
+    // `release(drawer)` gives what was acquired that name, and was told that it reads the
+    // module's `signal drawer`.
+    let released = |name: &str| {
+        let src = format!(
+            "module t\n\ntype Handle = Handle {{ id: Int }}\n\nsignal drawer: Int\n\n\
+             fn make() -> Result<Handle, String> !{{}} {{ Ok(Handle {{ id: 1 }}) }}\n\n\
+             fn close(h: Handle) -> Int !{{}} {{ h.id }}\n\n\
+             component C() {{\n    placement browser\n\n    resource thing when true {{\n        \
+             scope component\n        acquire {{ make() }}\n        \
+             release({name}) {{ close({name}) }}\n    }}\n\n    view {{ <p>x</p> }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    assert_eq!(released("h"), Vec::<String>::new());
+    assert_eq!(released("drawer"), Vec::<String>::new());
+}
+
+#[test]
+fn an_effects_name_is_no_module() {
+    // Each effect is seen everywhere, so `log.nope` was taken for something that `log` has,
+    // and told only by what compiles it, as a program that does not lower.
+    for name in ["log", "clock"] {
+        let src =
+            format!("module t\n\nfn f(a: Int) -> Int !{{}} {{\n    {name}.nope(a)\n    a\n}}\n");
+        let found = reported(&[("t.pw", &src)]);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.starts_with("PW0021") && d.contains(&format!("`{name}.nope`"))),
+            "{name}: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_binding_that_use_makes_is_assigned_by_no_one() {
+    // It took the `mut` of the `let` before it.
+    let src = "module t\n\nfn f(a: Int) -> Int !{} {\n    let mut x = a\n    use x = 5\n    x = 4\n    x\n}\n";
+    let told = |src: &str| reported(&[("t.pw", src)]);
+    assert!(
+        told(src).iter().any(|d| d.starts_with("PW0611")),
+        "{:#?}",
+        told(src)
+    );
+    let first = src.replace("    use x = 5\n", "");
+    assert_eq!(told(&first), Vec::<String>::new());
+}
+
+#[test]
+fn a_function_that_a_handler_calls_reads_no_signal_of_the_page() {
+    // `seven` adds its own module's `m`, 7. Where the page that calls it had a `signal m`, it
+    // added the signal, and the button set 2 for 8.
+    // Compiled code reads no constant of a module yet, and says so for either spelling.
+    let refused = |signal: &str| {
+        let src = format!(
+            "module t\n\nlet m = 7\n\nfn seven(a: Int) -> Int !{{}} {{ a + m }}\n\n\
+             page Home() {{\n    route \"/p\"\n    signal {signal}: Int = 1\n    \
+             view {{\n        <title>x</title>\n        <main>\n            \
+             <button type=\"button\" on:press={{() => {signal} = seven({signal})}}>{{{signal}}}</button>\n        \
+             </main>\n    }}\n}}\n"
+        );
+        store_built_with(|app| app.to_string(), &[("t.pw", &src)]).refusals()
+    };
+    let found = refused("m");
+    assert!(
+        found
+            .iter()
+            .any(|r| format!("{r:?}").contains("`m` is a constant that its module declares")),
+        "{found:#?}"
+    );
+    assert_eq!(format!("{found:?}"), format!("{:?}", refused("n")));
+}
+
+/// What the one handler of a page runs, and the page's markup as it is built, in a module that
+/// declares `declared`. `None` where it is refused.
+fn pressed(declared: &str, page: &str, markup: &str) -> Option<(String, String)> {
+    let src = format!(
+        "module t\n\npublic query Count() -> Int\n    freshness 5.minutes\n    cache shared\n\
+         {{\n    100\n}}\n\n{declared}\n\npage Home() {{\n    route \"/p\"\n    {page}\n    \
+         view {{\n        <title>x</title>\n        <main>{markup}</main>\n    }}\n}}\n"
+    );
+    let built = store_build(|app| app.to_string(), &[("t.pw", &src)]).ok()?;
+    if !built.refusals().is_empty() {
+        return None;
+    }
+    let runs = |h: &pw_core::backend::js::Compiled| match &h.module {
+        Encoding::Encoded(m) if h.declaration.starts_with("t.") => Some(m.source.clone()),
+        _ => None,
+    };
+    let page = (built.templates.iter()).find(|t| t.path == "t.Home~ui")?;
+    Some((
+        built.handlers.iter().filter_map(runs).collect(),
+        format!("{:?}", page.chunks),
+    ))
+}
+
+/// A function that a page declares means the page's values, as the page's own code does, and one
+/// that it does not declare means its own module's, whatever the page has of that name.
+#[test]
+fn a_function_reads_what_is_around_it_and_not_around_its_caller() {
+    const BY_ITSELF: &str = "fn g(a: Int) -> Int !{} { a + m }";
+    const DEEPER: &str = "fn g(b: Int) -> Int !{} {\n        \
+                          fn h(a: Int) -> Int !{} { a + m }\n        h(b)\n    }";
+    const HIDES: &str = "fn g(m: Int) -> Int !{} {\n        \
+                         fn h(a: Int) -> Int !{} { a + m }\n        h(1)\n    }";
+    // How often what runs reads the page's `m`, as `read` says it.
+    let reads = |declared: &str, page: &str, does: &str, read: &str| {
+        let page = format!("{page}\n    signal sent: Int = 0");
+        let button = format!("<button type=\"button\" on:press={{() => {{ {does} }}}}>x</button>");
+        pressed(declared, &page, &button).map(|(run, _)| run.matches(read).count())
+    };
+    let captured = |declared: &str, page: &str, does: &str| {
+        let page = format!("let m = query Count()\n    {page}");
+        reads(declared, &page, does, "context.captures[\"m\"]")
+    };
+    assert_eq!(captured("", BY_ITSELF, "sent = m + g(1)"), Some(1));
+    assert_eq!(captured("", DEEPER, "sent = m + g(1)"), Some(1));
+    // Another `m` is nearer, a parameter, which compiled code does not hand on yet.
+    assert_eq!(captured("", HIDES, "sent = m + g(1)"), None);
+    assert_eq!(captured(HIDES, "", "sent = m + g(1)"), None);
+    // The module's constant, which compiled code does not read yet.
+    let module = "let m: Int = 7\n\nfn seven(a: Int) -> Int !{} { a + m }";
+    assert_eq!(captured(module, "", "sent = seven(m)"), None);
+    let through = "fn g(a: Int) -> Int !{} { seven(a) + m }";
+    assert_eq!(captured(module, through, "sent = m + g(1)"), None);
+
+    // So it is with a signal, whether or not the handler reads it itself.
+    let signal = |page: &str, does: &str| {
+        let page = format!("signal m: Int = 3\n    {page}");
+        reads("", &page, does, "context.get(\"m\")")
+    };
+    assert_eq!(signal(BY_ITSELF, "sent = g(1)"), Some(1));
+    assert_eq!(signal(BY_ITSELF, "sent = m + g(1)"), Some(2));
+    assert_eq!(signal(DEEPER, "sent = g(1)"), Some(1));
+    assert_eq!(signal(HIDES, "sent = g(1)"), None);
+    assert_eq!(signal(HIDES, "sent = m + g(1)"), None);
+}
+
+/// The page is the first declaration of its file, and `outer` of its own, each with a parameter
+/// `m`: a function that is written in the one means nothing of the other.
+#[test]
+fn a_function_of_another_file_is_not_written_in_the_page() {
+    let page = |callee: &str| {
+        format!(
+            "module t\n\npage Home(m: String) {{\n    route \"/p/{{m}}\"\n    \
+             signal sent: String = \"\"\n    fn here(a: String) -> String !{{}} {{ \"{{a}}{{m}}\" }}\n    \
+             view {{\n        <title>x</title>\n        <main>\n            <p>{{sent}}</p>\n            \
+             <button type=\"button\" on:press={{() => sent = \"{{m}}{{{callee}(m)}}\"}}>x</button>\n        \
+             </main>\n    }}\n}}\n\nimport lib.{{ outer }}\n"
+        )
+    };
+    let lib = "module lib\n\nfn outer(m: String) -> String !{} {\n    \
+               fn there(a: String) -> String !{} { \"{a}{m}\" }\n    there(m)\n}\n";
+    let refused = |callee: &str| {
+        store_built_with(
+            |app| app.to_string(),
+            &[("t.pw", &page(callee)), ("lib.pw", lib)],
+        )
+        .refusals()
+    };
+    assert_eq!(refused("here"), Vec::<String>::new());
+    let told = refused("outer").join("\n");
+    assert!(told.contains("`m` is not bound here"), "{told}");
+}
+
+/// A page's signal is no name of the markup that stands before it, and is one of every function
+/// that the page declares. So a handler can mean its module's `m`, and call what means the page's.
+#[test]
+fn a_handler_may_mean_its_modules_by_what_a_function_it_calls_means_the_pages() {
+    let told = |declared: &str, provides: &str, does: &str| {
+        let src = format!(
+            "module t\n\n{declared}\n\npage Home() {{\n    route \"/p\"\n    {provides}\n    \
+             signal sent: Int = 0\n    view {{\n        <title>x</title>\n        <main>\n            \
+             <button type=\"button\" on:press={{() => {{ {does} }}}}>x</button>\n        \
+             </main>\n    }}\n    signal m: Int = 3\n    \
+             fn g(a: Int) -> Int !{{}} {{ a + m }}\n}}\n"
+        );
+        match store_build(|app| app.to_string(), &[("t.pw", &src)]) {
+            Ok(built) => built.refusals().join("\n"),
+            Err(told) => told,
+        }
+    };
+    let constant = "`m` is a constant that its module declares, and compiled code reads none yet";
+    for does in [
+        "sent = m",
+        "sent = m + g(1)",
+        "sent = g(1) + m",
+        "if m == 7 { sent = g(1) } else { sent = 9 }",
+    ] {
+        let told = told("let m: Int = 7", "", does);
+        assert!(told.contains(constant), "{does}: {told}");
+    }
+    assert_eq!(told("let m: Int = 7", "", "sent = g(1)"), "");
+    // And where the module's is a signal, one handler reads two by one name, and is told no more.
+    for does in [
+        "sent = m + g(1)",
+        "m = 50; sent = g(1)",
+        "sent = g(1); m = 50",
+    ] {
+        let two = told("signal m: Int", "provide m = 7", does);
+        let of_the_element = "read as the signal `m`, in their own code or in a function that they \
+                              call, is two signals: give one of them another name";
+        let of_its_code = "`m` is one signal here, and another in a function that this calls: give \
+                           one of them another name";
+        assert!(two.contains(of_the_element), "{does}: {two}");
+        assert!(two.contains(of_its_code), "{does}: {two}");
+        assert_eq!(two.matches("[PW").count(), 2, "{does}: {two}");
+    }
+}
+
+/// A function that a handler calls may call another, which means by a name what the first does not
+/// see: what stands after the first, or what another binding hides from it. No name is used twice
+/// in the first two of these.
+#[test]
+fn a_called_function_means_its_own_and_not_what_its_caller_sees() {
+    let given = |page: &str, press: &str| {
+        let markup =
+            format!("<button type=\"button\" on:press={{() => sent = {press}}}>x</button>");
+        pressed("", page, &markup).expect("it builds").0
+    };
+    let sent = "signal sent: Int = 0";
+    let after = format!(
+        "{sent}\n    fn twice(a: Int) -> Int !{{}} {{ add(a) + add(a) }}\n    \
+         signal step: Int = 2\n    fn add(a: Int) -> Int !{{}} {{ a + step }}"
+    );
+    let run = given(&after, "twice(1)");
+    assert_eq!(run.matches("context.get(\"step\")").count(), 2, "{run}");
+    let hidden = format!(
+        "{sent}\n    signal n: Int = 5\n    fn g1(a: Int) -> Int !{{}} {{ a + n }}\n    \
+         let n = query Count()\n    fn g2(a: Int) -> Int !{{}} {{ g1(a) + 1 }}"
+    );
+    let run = given(&hidden, "g2(1)");
+    assert_eq!(run.matches("context.get(\"n").count(), 1, "{run}");
+}
+
+/// A local of a command's name sends nothing: it may be called where no handler is, and what it
+/// answers is its own.
+#[test]
+fn a_local_may_have_the_name_of_a_command() {
+    let told = |local: &str| {
+        let src = format!(
+            "module t\n\nopaque type PressId = String\n\n\
+             command add(q: Int)\n    requires Anyone\n    idempotent_by PressId\n{{ q }}\n\n\
+             fn more(a: Int) -> Int !{{}} {{\n    let {local} = fn(n) n + 1\n    {local}(a)\n}}\n\n\
+             page Home() {{\n    route \"/p\"\n    signal sent: Int = 0\n    view {{\n        \
+             <title>x</title>\n        <main><button type=\"button\" on:press={{() => {{ \
+             let {local} = fn(n) n + 1; let got = {local}(1); sent = got }}}}>{{sent}}</button>\
+             </main>\n    }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    assert_eq!(told("more_of_it"), Vec::<String>::new());
+    assert_eq!(told("add"), Vec::<String>::new());
+}
+
+/// An element says once which signal each of its handlers means by a name, so two that mean two by
+/// one are refused.
+#[test]
+fn two_handlers_of_an_element_mean_one_signal_by_a_name() {
+    let page = "signal n: Int = 1\n    fn g(a: Int) -> Int !{} { a + n }\n    signal n: Int = 5\n    \
+                signal sent: Int = 0";
+    let button = |press: &str, blur: &str| {
+        let markup = format!(
+            "<button type=\"button\" on:press={{() => sent = {press}}} \
+             on:blur={{() => sent = {blur}}}>x</button>"
+        );
+        pressed("", page, &markup)
+    };
+    assert_eq!(button("n", "g(1)"), None);
+    assert_eq!(button("g(1)", "n"), None);
+    for same in ["n", "g(1)"] {
+        let (run, _) = button(same, same).expect("it builds");
+        assert_eq!(run.matches("context.get(\"n\")").count(), 2, "{run}");
+    }
+}
+
+/// A view that is used twice has two of each signal, and a function that it declares reads the
+/// one of the view that is pressed.
+#[test]
+fn a_views_function_reads_the_signal_of_the_view_it_is_in() {
+    let view = "view Counter() {\n    signal n: Int = 3\n    signal sent: Int = 0\n    \
+        fn g(a: Int) -> Int !{} { a + n }\n    \
+        <p>{sent}<button type=\"button\" on:press={() => sent = g(1)}>x</button></p>\n}";
+    let (run, markup) = pressed(view, "", "<Counter /><Counter />").expect("it builds");
+    assert!(run.contains("context.get(\"n\")"), "{run}");
+    for (n, sent) in [("n~1", "sent~2"), ("n~3", "sent~4")] {
+        let each = [
+            format!("&quot;n&quot;:&quot;{n}&quot;"),
+            format!("&quot;sent&quot;:&quot;{sent}&quot;"),
+        ];
+        assert!(markup.contains(&each.join(",")), "{markup}");
+    }
+}
+
+/// `s.bump` calls `bump(s)`, so what that function reads, the handler reads too, through another
+/// that is called so as well. A field of its name calls nothing.
+#[test]
+fn a_function_that_is_called_as_a_member_reads_what_is_around_it() {
+    const SHOP: &str = "type Shop = Shop { count: Int }";
+    const BUMP: &str = "fn bump(s: Shop) -> Int !{} { s.count + n }";
+    const TWICE: &str = "fn twice(s: Shop) -> Int !{} { s.bump * 2 }";
+    let view = |call: &str| {
+        let view = format!(
+            "{SHOP}\n\nview Counter() {{\n    signal n: Int = 3\n    signal sent: Int = 0\n    \
+             {BUMP}\n    {TWICE}\n    <p>{{sent}}<button type=\"button\" on:press={{() => {{\n        \
+             let s = Shop {{ count: 2 }}\n        sent = {call}\n    }}}}>x</button></p>\n}}"
+        );
+        pressed(&view, "", "<Counter /><Counter />").expect("it builds")
+    };
+    for call in ["bump(s)", "s.bump", "twice(s)", "s.twice"] {
+        let (run, markup) = view(call);
+        assert!(run.contains("context.get(\"n\")"), "{call}: {run}");
+        for n in ["n~1", "n~3"] {
+            let held = format!("&quot;n&quot;:&quot;{n}&quot;");
+            assert!(markup.contains(&held), "{call}: {markup}");
+        }
+    }
+    // A handler that reads the second `n`, beside one that reads the field or calls the function.
+    let beside = |shop: &str| {
+        let page = "signal n: Int = 1\n    fn bump(a: Int) -> Int !{} { a + n }\n    \
+                    signal n: Int = 5\n    signal sent: Int = 0";
+        let markup = format!(
+            "<button type=\"button\" on:press={{() => sent = n}} on:blur={{() => {{\n        \
+             let s = {shop}\n        sent = s.bump\n    }}}}>x</button>"
+        );
+        pressed("type Shop = Shop { bump: Int }", page, &markup)
+    };
+    assert!(beside("Shop { bump: 2 }").is_some());
+    assert!(beside("2").is_none());
+}
+
+/// A button says which declaration it calls, and the one that a local is called is none.
+#[test]
+fn a_button_that_calls_a_local_names_no_declaration() {
+    use pw_core::template_ir::{Chunk, Part};
+    let called = |press: &str| -> Vec<String> {
+        let src = format!(
+            "module t\n\nfn add() -> () !{{}} {{ () }}\n\npage Home() {{\n    route \"/p\"\n    \
+             let held: fn() -> () = () => ()\n    view {{\n        \
+             <main><button on:press={{{press}}}>x</button></main>\n    }}\n}}\n"
+        );
+        let hir = pw_core::lower::lower_file(&src, &pw_syntax::parse_tree(&src).green);
+        let ws = pw_core::resolve::Workspace::build(&[&hir]);
+        let sigs = pw_core::signatures::Signatures::build(&ws, &[&hir]);
+        let templates = pw_core::build::templates(&[&hir], &[&src], &sigs);
+        let chunks = templates.iter().flat_map(|t| &t.chunks);
+        let name = |c: &Chunk| match c {
+            Chunk::Dynamic(Part::Event { name, .. }) => Some(name.clone()),
+            _ => None,
+        };
+        chunks.filter_map(name).collect()
+    };
+    for (press, name) in [
+        ("add", "add"),
+        ("() => add()", "add"),
+        ("held", ""),
+        ("() => held()", ""),
+        ("() => { let add: fn() -> () = () => () add() }", ""),
+    ] {
+        assert_eq!(called(press), [name], "{press}");
+    }
+}
+
+/// A test may not ask a query, and may have a local of one's name.
+#[test]
+fn a_tests_local_is_no_query_of_its_name() {
+    for name in ["held", "three"] {
+        let src = format!(
+            "module t\n\npublic query held() -> Int\n    freshness 5.minutes\n    cache shared\n\
+             {{ 1 }}\n\ntest \"a local is its value\" {{\n    let {name} = 3\n    \
+             expect {name} == 3\n}}\n"
+        );
+        let suite = pw_core::testing::compile(&program(&[("t.pw", &src)])).expect("compiles");
+        let [test] = suite.tests.as_slice() else {
+            panic!("one test")
+        };
+        assert!(
+            test.refused.is_none(),
+            "{name}: {:?}",
+            test.refused.as_ref().map(|r| &r.why)
+        );
+    }
+}
+
+/// A local may have the name of what another function declares inside itself, which nothing
+/// outside that one can name (PW0021).
+#[test]
+fn a_local_may_have_the_name_of_a_nested_function() {
+    let src = |local: &str| {
+        format!(
+            "module t\n\nfn k(a: Int) -> Int !{{}} {{\n    fn g(b: Int) -> Int !{{}} {{ b + 1 }}\n    \
+             g(a)\n}}\n\nfn f({local}: fn(Int) -> Int) -> Int !{{}} {{ {local}(1) }}\n"
+        )
+    };
+    for local in ["h", "g"] {
+        let found = reported(&[("t.pw", &src(local))]);
+        assert_eq!(found, Vec::<String>::new(), "{local}");
+    }
+}
+
+/// A handler that lists a capture, and binds its name without reading it, is told as the one
+/// that binds another name is.
+#[test]
+fn a_listed_capture_is_not_read_by_a_local_of_its_name() {
+    let told = |local: &str| {
+        let src = format!(
+            "module t\n\ntype Shop = Shop {{ count: Int }}\n\npublic query One() -> Shop\n    \
+             freshness 5.minutes\n    cache shared\n{{ Shop {{ count: 1 }} }}\n\n\
+             page Home() {{\n    signal n: Int = 0\n    let shop = query One()\n    view {{\n        \
+             <main>{{shop.count}}<button on:press={{resumable(captures = {{ shop }}) => {{\n            \
+             let {local} = 41\n            n = {local}\n        }}}}>{{n}}</button></main>\n    }}\n}}\n"
+        );
+        reported(&[("t.pw", &src)])
+    };
+    let apart = told("mine");
+    assert!(!apart.is_empty());
+    assert_eq!(told("shop"), apart);
 }

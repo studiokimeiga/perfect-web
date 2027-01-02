@@ -526,7 +526,7 @@ fn context_call(ws: &Workspace, unit: usize, body: &crate::hir::Body, e: ExprId)
     if !args.is_empty() {
         return None;
     }
-    resolve_term(ws, unit, &crate::infer::path_of(body, *callee))
+    resolve_term(ws, unit, &body.declared_path(*callee)?)
 }
 
 /// **One place of a speculation target's key** (ADR-0122, ruling 0122-d):
@@ -581,7 +581,9 @@ fn passes_unchanged(
             .into_iter()
             .filter_map(|e| match body.expr(e) {
                 Expr::Call { callee, args }
-                    if resolve_term(cx.ws, unit, &crate::infer::path_of(body, *callee))
+                    if body
+                        .declared_path(*callee)
+                        .and_then(|p| resolve_term(cx.ws, unit, &p))
                         == Some(command) =>
                 {
                     Some(args.clone())
@@ -636,8 +638,11 @@ struct PageBinding<'b> {
 fn page_bindings<'b>(
     ws: &Workspace,
     unit: usize,
+    decl: &crate::hir::Decl,
     body: &'b crate::hir::Body,
 ) -> Vec<PageBinding<'b>> {
+    // By the name the page holds each under (ADR-0486).
+    let names = crate::page_names::Names::of(decl, body);
     let mut out = Vec::new();
     for e in body.walk() {
         let Expr::Let {
@@ -667,7 +672,7 @@ fn page_bindings<'b>(
             continue;
         };
         out.push(PageBinding {
-            name: name.clone(),
+            name: names.held(e, name),
             resource,
             key: args.clone(),
             unit,
@@ -694,7 +699,7 @@ fn layout_bindings<'b>(
     let Some(body) = decl.body else {
         return Vec::new();
     };
-    page_bindings(ws, def.unit, hir.body(body))
+    page_bindings(ws, def.unit, decl, hir.body(body))
         .into_iter()
         .map(|mut b| {
             b.name = crate::layouts::bound(&decl.name, &b.name);
@@ -881,7 +886,7 @@ fn page_module(
         };
     };
     let body = hir.body(body_id);
-    let mut bindings = page_bindings(cx.ws, unit, body);
+    let mut bindings = page_bindings(cx.ws, unit, hir.decl(page_id), body);
     bindings.extend(layout_bindings(cx.hirs, cx.ws, unit, hir.decl(page_id)));
 
     let mut functions: Vec<Function> = Vec::new();
@@ -915,7 +920,9 @@ fn page_module(
                     ),
                 };
             };
-            let Some(resource) = resolve_term(cx.ws, cu, &crate::infer::path_of(cbody, *callee))
+            let Some(resource) = cbody
+                .declared_path(*callee)
+                .and_then(|p| resolve_term(cx.ws, cu, &p))
             else {
                 return Encoding::Blocked {
                     why: format!("`{command}`'s optimistic target resolves to nothing"),

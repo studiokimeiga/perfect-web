@@ -70,6 +70,12 @@ MUTANTS = [
         "        bound.is_some_and(|b| true || !own.contains(&b))\n",
     ),
     (
+        "what a handler reads of what it holds is asked nothing",
+        RESUME,
+        "                let read = reads.iter().filter(|(path, _)| covers(&name, path));\n",
+        "                let read = reads.iter().filter(|(path, _)| covers(&name, path)).take(0);\n",
+    ),
+    (
         "a listed handler is not told of what it reads before it binds the name",
         CHECK,
         "own.contains(&binder) || !reported",

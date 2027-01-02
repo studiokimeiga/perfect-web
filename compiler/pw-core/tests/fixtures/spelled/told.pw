@@ -1,0 +1,86 @@
+module spelled.told
+
+import List
+import Maps
+import Database
+import Maps.{ default_center }
+import browser.{ ElementRef, MapHandle }
+import context.{ current_session }
+import domain.{ DatabaseTransaction }
+
+// Each of these is refused, or warned of. What is said of one is the same whatever its locals
+// are called.
+
+type Runner = Runner { spawn: fn(Int) -> Int, public: fn(Int) -> Int }
+
+let mut shelf: Option<MapHandle> = None
+
+fn ends(tx: DatabaseTransaction, count: Int) -> Int !{ resource.release<DatabaseTransaction> } {
+    count
+}
+
+fn opens(container: ElementRef) -> ()
+    !{ resource.acquire<MapHandle>, dom.mutate, layout.measure }
+{
+    let mut mine = None
+    use handle = Maps.create(container, default_center())
+    mine = Some(handle)
+}
+
+fn runs(n: Int) -> Int !{} {
+    let runner = Runner { spawn: (x) => x + 1, public: (x) => x + 2 }
+    runner.spawn(detached)
+    runner.public(n)
+}
+
+fn unfinished(n: Int) -> Int !{} {
+    let more = n + 1
+    let less = n - 1
+    nowhere(more)
+}
+
+public query named(at: Int) -> Int
+    freshness 5.minutes
+    cache     shared
+{ at }
+
+command sets(k: Int) -> Result<Int, String>
+    requires    Anyone
+    idempotent_by String
+    optimistic  k() as shown => shown
+    invalidates k()
+{ Ok(k) }
+
+page Told() {
+    route "/told"
+
+    signal picked: Int = 0
+    let one = query named(1)
+
+    view {
+        <title>Told</title>
+        <main>
+            <button type="button" on:press={picked}>{one}</button>
+            {#each [1, 2] as each (each)}
+                <button type="button" on:press={each}>{each}</button>
+            {/each}
+        </main>
+    }
+}
+
+page Computes(slug: String) {
+    route "/computes/{slug}"
+
+    signal tapped: Int = 0
+    let asked = query named(1)
+    let doubled = 2
+    let worded = "{slug}!"
+
+    view {
+        <title>{worded}</title>
+        <main>
+            <p title={worded}>{doubled} {asked} {slug}</p>
+            <button type="button" on:press={() => { tapped = doubled }}>{tapped}</button>
+        </main>
+    }
+}

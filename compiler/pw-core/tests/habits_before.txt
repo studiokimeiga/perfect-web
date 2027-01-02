@@ -150,8 +150,8 @@ PW0408 22:60 the type of `e.target` is not known here, so what `.value` reads ca
 PW5022 22:28 `on:mouseenter` names no event the platform declares: `blur`, `change`, `close`, `dblclick`, `input`, `keydown`, `press` or `submit`
     name a declared event, or declare it in the platform's `events`
 == what the build refuses, and calls no member
-PW6601 3:1 `Home.Home~ui`'s values: part 0 reads `count`, which no query binds
-    use a supported construct described by the refusal, or supply the body the program depends on
+PW5058 10:13 the view of `Home` reads `count`, which the page computes with a `let`
+    write what `count` is where the view reads it, or compute it in a `query` and read what that answers, `let count = query ..`
 == text after a `}` too many
 PW0007 8:5 expected a declaration, found `<`
     declarations start with one of: module, import, opaque, type, fn, view, component, page, layout, query, command, subscription, resource, materialize, event, source, table, upload, predicate, effect, prelude, replicated, paint, handler_policy, public, session, private, let, test

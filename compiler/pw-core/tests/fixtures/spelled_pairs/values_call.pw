@@ -1,0 +1,7 @@
+// `zq`, or `next`.
+// PW0605 argument 1 of `zq` is declared `Int` and this is `String` in this call to `zq`
+module t
+
+fn next(a: String) -> Int !{} { 1 }
+
+fn f(zq: fn(Int) -> Int) -> Int !{} { zq("a") }

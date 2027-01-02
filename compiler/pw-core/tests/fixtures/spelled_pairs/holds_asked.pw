@@ -1,0 +1,18 @@
+// `zq`, or `Busy`.
+module t
+
+predicate Busy()
+    says "Busy."
+
+view Shown(zq: Bool) !{} {
+    <p>{#if zq}a{/if}</p>
+}
+
+page Home() {
+    route "/p"
+    signal n: Bool = true
+    view {
+        <title>x</title>
+        <main><Shown zq={n} /></main>
+    }
+}

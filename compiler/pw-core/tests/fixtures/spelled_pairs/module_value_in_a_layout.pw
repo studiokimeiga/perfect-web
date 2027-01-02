@@ -1,0 +1,19 @@
+// `zq`, or `docs`.
+// PW6601 `module_value_in_a_layout.Home~ui`'s values: part 0 computes a value from nothing it reads: write the value itself
+module module_value_in_a_layout
+
+let docs: String = "about"
+layout L {
+    <div><b>{docs}</b><slot /></div>
+}
+
+view V() { <i>v</i> }
+
+page Home(zq: String) {
+    route "/p/{zq}"
+    layout L
+    view {
+        <title>t</title>
+        <main><p>{zq}</p><V /></main>
+    }
+}

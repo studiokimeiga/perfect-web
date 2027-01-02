@@ -286,7 +286,7 @@ pub fn check(hirs: &[&Hir], unit: usize) -> Vec<Diagnostic> {
         let Some(body_id) = decl.body else { continue };
         let body = hir.body(body_id);
         let signals = signals_of(body);
-        let Some((_, signal)) = signals.iter().find(|(n, _)| *n == binding.signal) else {
+        let Some((_, signal)) = signals.iter().rfind(|(n, _)| *n == binding.signal) else {
             let have: Vec<String> = signals.iter().map(|(n, _)| format!("`{n}`")).collect();
             out.push(diagnostic(
                 codes::FRAGMENT_NAMES_NO_SIGNAL,

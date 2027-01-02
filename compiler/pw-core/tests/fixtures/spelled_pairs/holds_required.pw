@@ -1,0 +1,26 @@
+// `zq`, or `add`.
+module t
+
+opaque type Key = String
+
+predicate Busy()
+    says "Busy."
+
+command add(k: Int) -> Result<Int, String>
+    requires      Busy
+    idempotent_by Key
+{ Ok(k) }
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => {
+                let zq: fn(Int) -> Int = (x) => x + 1
+                n = zq(n)
+            }}>{n}</button>
+        </main>
+    }
+}

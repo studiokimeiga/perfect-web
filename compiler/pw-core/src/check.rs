@@ -306,6 +306,8 @@ fn check_as_written(
             &u.hir,
             &named[i].clauses,
         ));
+        // ADR-0066: what is declared inside a declaration is seen inside it alone.
+        per_unit.extend(crate::nested::named_from_outside(workspace, hirs, i));
         // ADR-0072: an element named with a capital letter is a view.
         per_unit.extend(view_elements(workspace, hirs, i, &u.hir, &placed, &props));
         // ADR-0204: an element holds the children HTML permits, as it
@@ -934,7 +936,7 @@ fn not_found_names_a_case(
         let Some(b) = decl.body else { continue };
         let answers = crate::page_values::query_bindings(ws, unit, hir.body(b))
             .iter()
-            .any(|(_, query, _)| crate::routes::error_of(sigs, *query) == Some(ty));
+            .any(|(_, query, ..)| crate::routes::error_of(sigs, *query) == Some(ty));
         if !answers {
             out.push(refused(
                 format!(
@@ -1031,7 +1033,7 @@ fn redirect_names_a_case(
         let Some(b) = decl.body else { continue };
         let answers = crate::page_values::query_bindings(ws, unit, hir.body(b))
             .iter()
-            .any(|(_, read, _)| crate::routes::error_of(sigs, *read) == Some(ty));
+            .any(|(_, read, ..)| crate::routes::error_of(sigs, *read) == Some(ty));
         if !answers {
             out.push(refused(
                 format!(
@@ -1109,7 +1111,7 @@ fn command_called(
     let Expr::Call { callee, .. } = body.expr(e) else {
         return None;
     };
-    let path = crate::infer::path_of(body, *callee);
+    let path = body.declared_path(*callee)?;
     let def = crate::page_values::resolve_term(sigs.workspace(), unit, &path)?;
     (sigs.kind_of(def) == Some(DeclKind::Command)).then_some((path, def))
 }
@@ -1560,16 +1562,6 @@ fn unresolved_uses(
             continue;
         };
         let body = hir.body(body_id);
-        // Which binding a callee's name means where the call is written: a
-        // call to a function value out of its binding's scope names nothing
-        // (ADR-0066). The set below held every name the body bound anywhere,
-        // so such a call passed.
-        let lexical = crate::lexical::Lexical::build_in(hir, decl_id);
-
-        let mut in_scope = crate::resolve::local_bindings(body);
-        in_scope.extend(decl.params.iter().map(|p| p.name.clone()));
-        in_scope.extend(declared.iter().cloned());
-
         // **The body, PLUS every embedded transition.**
         //
         // Architect ruling, 2026-08-10:
@@ -1611,15 +1603,7 @@ fn unresolved_uses(
             let path = path_of(body, *callee);
             // A name some scope binds is the value it holds, whatever a
             // declaration elsewhere is called (ADR-0066).
-            let bound = match &lexical {
-                Some(lx) if matches!(body.expr(*callee), Expr::Name(_)) => {
-                    lx.binder(*callee).is_some()
-                }
-                _ => path
-                    .split('.')
-                    .next()
-                    .is_some_and(|h| in_scope.contains(h) && !declared.contains(h)),
-            };
+            let bound = crate::lexical::path_root(body, *callee).is_some_and(|h| body.is_local(h));
             if !bound && let Some(def) = names_no_term(workspace, hirs, unit, &path) {
                 out.push(not_a_term(hirs, hir, decl, body, id, &path, def));
                 continue;
@@ -1657,15 +1641,9 @@ fn unresolved_uses(
                     ));
                     continue;
                 }
-                let unowned = match &lexical {
-                    // A local in scope where the call is written is the value
-                    // it holds; any other name must be a declaration's.
-                    Some(lx) if matches!(body.expr(*callee), Expr::Name(_)) => {
-                        lx.binder(*callee).is_none()
-                            && bare_call_is_unowned(workspace, unit, &path, &declared)
-                    }
-                    _ => bare_call_is_unowned(workspace, unit, &path, &in_scope),
-                };
+                // A local in scope where the call is written is the value it holds; any other
+                // name must be a declaration's.
+                let unowned = !bound && bare_call_is_unowned(workspace, unit, &path, &declared);
                 if unowned && !is_a_clause(id) {
                     // `Circle(3)`: a case, alone. The types it sees that
                     // declare one: one is the case's type, as for a case
@@ -1716,16 +1694,18 @@ fn unresolved_uses(
                     head,
                     "secrets" | "style" | "clock" | "log" | "database" | "dom"
                 );
-            if in_scope.contains(head) || (!known_module && !module_shaped) {
+            if bound || declared.contains(head) || (!known_module && !module_shaped) {
                 continue;
             }
             // `StoreError.DecodeFailed` is a CONSTRUCTOR on a type in scope,
             // not a member of a module. Both are written `Head.member`, and
             // treating the second as the first reported every union constructor
             // in the corpus as undeclared.
+            // A type, and nothing else of its name: every package's effects are seen everywhere,
+            // and for `effect log` no one was told that `log.nope(s)` is nothing.
             if !known_module
                 && matches!(
-                    workspace.resolve(unit, head),
+                    workspace.resolve_in(unit, crate::resolve::Namespace::Type, head),
                     Resolution::Local(_) | Resolution::Imported { .. }
                 )
             {
@@ -2827,7 +2807,9 @@ fn speculations(
             let Expr::Call { callee, .. } = body.expr(target.root) else {
                 continue;
             };
-            let written = path_of(body, *callee);
+            let Some(written) = body.declared_path(*callee) else {
+                continue;
+            };
             // As `resource_value_type` reads it: a bare name in the term
             // namespace, a qualified path whole.
             let resolution = match written.contains('.') {
@@ -3067,12 +3049,7 @@ fn handlers_read_their_captures(hir: &Hir) -> Vec<Diagnostic> {
             // A page's signal is the browser's, and the handler reaches it
             // through its context: it is not captured (ADR-0130).
             let signal = |b: Option<crate::lexical::Binder>| {
-                b.is_some_and(|b| {
-                    body.signals.iter().any(|s| {
-                        matches!(body.expr(*s), Expr::Let { pat: Some(p), .. }
-                            if b == crate::lexical::Binder::Pattern(*p))
-                    })
-                })
+                b.is_some_and(|b| crate::lexical::is_a_signals(body, b))
             };
             let mut reported: BTreeSet<&str> = BTreeSet::new();
             for e in body.walk_from(*inner) {
@@ -3215,9 +3192,8 @@ fn handlers_run_in_the_browser(
         if handlers.is_empty() && mounts.is_empty() {
             continue;
         }
-        let lexical = crate::lexical::Lexical::build(decl, body);
         for at in mounts {
-            let Some(def) = inference.mounted(unit, &lexical, body, at) else {
+            let Some(def) = inference.mounted(unit, body, at) else {
                 continue;
             };
             let Some(resource) = crate::resolve::declaration(hirs, def) else {
@@ -3251,12 +3227,9 @@ fn handlers_run_in_the_browser(
             // what a call of it would, its row or, with none, what its body
             // does. A local's value is no handler, refused as one.
             if matches!(body.expr(lambda), Expr::Name(_) | Expr::Field { .. }) {
-                if crate::resume::root_name(body, lambda)
-                    .is_some_and(|r| lexical.binder(r).is_some())
-                {
+                let Some(path) = body.declared_path(lambda) else {
                     continue;
-                }
-                let path = path_of(body, lambda);
+                };
                 let resolution = match path.contains('.') {
                     true => workspace.resolve_path(unit, &path),
                     false => workspace.resolve(unit, &path),
@@ -3291,12 +3264,9 @@ fn handlers_run_in_the_browser(
                     };
                     // A call through a local is the local's, never a
                     // command of its spelling's (ADR-0063).
-                    if matches!(body.expr(*callee), Expr::Name(_))
-                        && lexical.binder(*callee).is_some()
-                    {
+                    let Some(path) = body.declared_path(*callee) else {
                         return false;
-                    }
-                    let path = path_of(body, *callee);
+                    };
                     let resolution = match path.contains('.') {
                         true => workspace.resolve_path(unit, &path),
                         false => workspace.resolve(unit, &path),
@@ -3859,15 +3829,12 @@ fn handles_are_the_platforms(
     };
     // PW5037: made by a call to its type, anywhere a program is written.
     for (_, body, _) in hir.bodies.iter() {
-        let Some(lexical) = crate::lexical::Lexical::build_in(hir, body.owner) else {
-            continue;
-        };
         for (_, e, span) in body.exprs.iter() {
             let Expr::Call { callee, .. } = e else {
                 continue;
             };
             let crate::values::Named::Target(crate::values::Target::Opaque(def)) =
-                crate::values::named_at(sigs, workspace, unit, body, &lexical, *callee)
+                crate::values::named_at(sigs, workspace, unit, body, *callee)
             else {
                 continue;
             };
@@ -7057,7 +7024,8 @@ fn optimistic_targets_are_resource_entries(
                 continue;
             };
             let path = path_of(body, *callee);
-            if resource_value_type(sigs, workspace, hirs, unit, &path).is_none() {
+            let named = body.declared_path(*callee).is_some();
+            if !named || resource_value_type(sigs, workspace, hirs, unit, &path).is_none() {
                 out.push(target_is_not_a_resource_entry(
                     decl,
                     body,
@@ -8850,8 +8818,8 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
             // `task.spawn(detached) { .. }` — a detach with no durable
             // capability. `durable.spawn` is the legal path and is not this.
             Expr::Call { callee, args } => {
-                let path = path_of(body, *callee);
-                if path != "task.spawn" {
+                let path = body.declared_path(*callee);
+                if path.as_deref() != Some("task.spawn") {
                     continue;
                 }
                 // The `detached` argument is the violation; the call is where
@@ -8859,7 +8827,10 @@ fn scopes(decl: &Decl, body: &Body, out: &mut Vec<Diagnostic>) {
                 // be different spans or the second underline says nothing.
                 let Some(at) = args
                     .iter()
-                    .find(|a| matches!(body.expr(a.value), Expr::Name(n) if n == "detached"))
+                    .find(|a| {
+                        matches!(body.expr(a.value), Expr::Name(n) if n == "detached")
+                            && !body.is_local(a.value)
+                    })
                     .map(|a| body.expr_span(a.value))
                 else {
                     continue;
@@ -10086,7 +10057,7 @@ fn named_reads(
         let read = match body.expr(id) {
             // A name of a local is the local's, never a declaration of its
             // spelling's (ADR-0063).
-            Expr::Name(_) if inference.local(at, body, id) => continue,
+            Expr::Name(_) if body.is_local(id) => continue,
             Expr::Name(_) => path(),
             Expr::Field { name, .. } => match types().member_read(body, id) {
                 Some(MemberRead::Member(Some(sig))) => {
@@ -10095,7 +10066,7 @@ fn named_reads(
                     }
                     continue;
                 }
-                _ if called.contains(&id) => path(),
+                _ if called.contains(&id) => body.declared_path(id).unwrap_or_default(),
                 Some(MemberRead::Path) => {
                     let found = sigs.workspace().resolve_path(at, &path());
                     if let Resolution::Local(def) | Resolution::Imported { def, .. } = found {
@@ -11557,12 +11528,14 @@ fn case_test(
     // A case as written, read from the expression's shape: `Placed`, a
     // qualified `Status.Placed`, or a case's call, `Some(x)`. Never from a
     // path's spelling (RISK_QUEUE 34): a name spelled like a case of another
-    // type is that type's, which `same` below tells apart.
+    // type is that type's, which `same` below tells apart. A local, and a
+    // member of one, is a value, whatever it is called.
     let case_named = |e: hir::ExprId| -> Option<String> {
         let at = match body.expr(e) {
             Expr::Call { callee, .. } => *callee,
             _ => e,
         };
+        body.declared_path(at)?;
         match body.expr(at) {
             Expr::Name(n) => Some(n.clone()),
             Expr::Field { name, .. } => Some(name.clone()),
@@ -11585,10 +11558,12 @@ fn case_test(
             // value's type, as a `{#match}` arm's is.
             Expr::Field { base, .. } => {
                 use crate::resolve::{Namespace, Resolution};
-                let q = crate::infer::path_of(body, *base);
-                let named = unit.map(|u| match q.contains('.') {
-                    true => sigs.workspace().resolve_path_in(u, Namespace::Type, &q),
-                    false => sigs.workspace().resolve_in(u, Namespace::Type, &q),
+                let named = unit.zip(body.declared_path(*base)).map(|(u, q)| {
+                    let ws = sigs.workspace();
+                    match q.contains('.') {
+                        true => ws.resolve_path_in(u, Namespace::Type, &q),
+                        false => ws.resolve_in(u, Namespace::Type, &q),
+                    }
                 });
                 matches!(
                     named,
@@ -13071,10 +13046,7 @@ fn effect_rows(
     // ONE model (`contexts.rs`) rather than a list of syntax exceptions: a
     // query dependency, a named declaration, a streamed region, a handler and
     // a later frame phase are the same fact seen six ways.
-    let regions = crate::contexts::elsewhere(body, |e| {
-        let mounted = |l| inference.mounted(at, l, body, e);
-        inference.lexical(at, id).and_then(mounted).is_some()
-    });
+    let regions = crate::contexts::elsewhere(body, |e| inference.mounted(at, body, e).is_some());
     // A value the template computes performs nothing, wherever it is
     // rendered (below).
     let every = found.sources.clone();

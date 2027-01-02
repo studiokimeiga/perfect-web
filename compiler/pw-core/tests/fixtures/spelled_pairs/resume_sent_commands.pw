@@ -1,0 +1,20 @@
+// `zq`, or `add`.
+module t
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+{ Ok(k) }
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => {
+                let zq: fn(Int) -> Int = (x) => x + 1
+                n = zq(n)
+            }}>{n}</button>
+        </main>
+    }
+}

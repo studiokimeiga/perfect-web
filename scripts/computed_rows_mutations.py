@@ -173,8 +173,8 @@ MUTANTS = [
         "a field of a value is a function of the same name",
         "cargo",
         EFFECTS,
-        "                    if matches!(body.expr(head), Expr::Name(_))\n",
-        "                    if false && matches!(body.expr(head), Expr::Name(_))\n",
+        "                    if matches!(body.expr(head), Expr::Name(_)) && body.is_local(head) {\n",
+        "                    if false && matches!(body.expr(head), Expr::Name(_)) {\n",
     ),
     (
         "an opaque value does not compare as its representation",

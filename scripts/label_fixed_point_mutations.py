@@ -321,8 +321,8 @@ MUTANTS = [
     (
         "a binding with a module's name is the module",
         LABELS,
-        "            Expr::Name(_) | Expr::Field { .. } if self.types.lexical().unbound_path(body, id) => {\n",
-        "            Expr::Name(_) | Expr::Field { .. } => {\n",
+        "        self.declaration_named(&body.declared_path(id)?)\n",
+        "        self.declaration_named(&crate::infer::path_of(body, id))\n",
     ),
     (
         "a declaration logs by its written row alone",

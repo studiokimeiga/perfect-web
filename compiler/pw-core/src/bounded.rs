@@ -338,7 +338,7 @@ impl<'p, 'i> Reads<'p, 'i> {
             head = *base;
         }
         match cx.body.expr(head) {
-            Expr::Name(_) => cx.lexical.binder(head).is_some(),
+            Expr::Name(_) => cx.body.is_local(head),
             _ => true,
         }
     }
@@ -1018,7 +1018,7 @@ impl<'p, 'i> Reads<'p, 'i> {
         while let Expr::Field { base, .. } = cx.body.expr(head) {
             head = *base;
         }
-        if !matches!(cx.body.expr(head), Expr::Name(_)) || cx.lexical.binder(head).is_some() {
+        if !matches!(cx.body.expr(head), Expr::Name(_)) || cx.body.is_local(head) {
             return None;
         }
         let path = crate::infer::path_of(cx.body, e);

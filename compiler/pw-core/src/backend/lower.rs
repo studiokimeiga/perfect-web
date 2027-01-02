@@ -485,7 +485,6 @@ pub fn function(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -496,6 +495,8 @@ pub fn function(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
+        out_of_reach: BTreeSet::new(),
         reads: decl.kind == DeclKind::Materialize,
     };
 
@@ -729,7 +730,6 @@ pub fn handler(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -740,16 +740,32 @@ pub fn handler(
         captured: BTreeMap::new(),
         handler: true,
         signals: BTreeMap::new(),
+        of_its_page: None,
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     // The page's signals, each by the type its declaration writes
     // (ADR-0130). A signal is a `let` of the page's body, so the lexical
     // rules that would hide one behind a local do so here too: a local of
     // the same name is in `locals`, and wins.
+    // Of two that the page holds under one name, it is the one that stands
+    // before the handler's markup (ADR-0486).
+    let read: BTreeSet<_> = crate::lexical::reached(cx.sigs, hir, decl_id, &types, lambda)
+        .into_values()
+        .collect();
     for (name, _, declared) in crate::page_values::signals_of(body) {
-        let Expr::Let { ty: Some(t), .. } = body.expr(declared) else {
+        let Expr::Let {
+            ty: Some(t),
+            pat: Some(pat),
+            ..
+        } = body.expr(declared)
+        else {
             continue;
         };
+        let bound = crate::lexical::Binder::Pattern(*pat);
+        if !read.contains(&bound) {
+            continue;
+        }
         let Some(ty) = f.annotation(body, *t, &span) else {
             return Lowering::Unsupported {
                 construct: "a signal whose type the backend cannot lower",
@@ -757,14 +773,12 @@ pub fn handler(
                 reason: format!("`{name}`'s written type"),
             };
         };
-        f.signals.insert(name, ty);
+        f.signals.insert(name, (ty, Some((decl_id, bound))));
     }
     // The module signals it names, provided to its body (ADR-0144), each by
     // the type its declaration writes. The browser says which instance each
     // is, where the handler is attached.
-    for (name, signal) in
-        crate::template_ir::signals_named(cx.hirs, cx.ws, unit, types.lexical(), body)
-    {
+    for (name, signal) in crate::template_ir::signals_named(cx.hirs, cx.ws, unit, body) {
         if f.signals.contains_key(&name) {
             continue;
         }
@@ -779,7 +793,7 @@ pub fn handler(
                 };
             }
         };
-        f.signals.insert(name, ty);
+        f.signals.insert(name, (ty, None));
     }
     let (mut captured, mut paths) = (Vec::new(), Vec::new());
     for path in crate::resume::capture_paths(body, types.lexical(), lambda) {
@@ -802,14 +816,20 @@ pub fn handler(
         };
         let v = f.fresh();
         f.types.insert(v, ty.clone());
-        f.captured.insert(path.clone(), v);
-        internal
-            .borrow_mut()
-            .captured_roots
+        if let Some(bound) = roots.get(root).and_then(|e| types.lexical().binder(*e)) {
+            let root = (decl_id, bound);
+            f.captured.insert(path.clone(), Capture { value: v, root });
+        }
+        f.out_of_reach
             .insert(path.split('.').next().unwrap_or_default().to_string());
         captured.push((v, ty));
         paths.push(path);
     }
+    f.of_its_page = Some(std::rc::Rc::new(OfItsPage {
+        unit,
+        captured: f.captured.clone(),
+        signals: f.signals.clone(),
+    }));
     // The event, after the captures: the module decodes it from what the
     // listener read (ADR-0138).
     let takes_event = event.is_some();
@@ -1177,7 +1197,6 @@ fn lifted<'a>(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst: BTreeMap::new(),
@@ -1188,12 +1207,16 @@ fn lifted<'a>(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     let mut params = Vec::new();
     for (name, ty) in inputs {
         let v = f.fresh();
-        f.locals.insert(name.clone(), v);
+        // The first of a name is what the name means: a clause's own, before a command's
+        // parameter spelled alike.
+        f.locals.entry(name.clone()).or_insert(v);
         f.types.insert(v, ty.clone());
         params.push((v, ty.clone()));
     }
@@ -1388,9 +1411,6 @@ struct Internal {
     /// does, it does on the server, so none of their bodies is compiled into
     /// it, however one is named (ADR-0058, amended 2026-12-31).
     in_browser: bool,
-    /// The names at the roots of the handler's captured paths: read in a
-    /// function value, one is refused, since its code does not receive them.
-    captured_roots: BTreeSet<String>,
     /// The export is a test's body (ADR-0465): what it expects, in the order
     /// lowered.
     test: Option<Vec<Expected>>,
@@ -1453,7 +1473,6 @@ fn lower_internal(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining: vec![def],
         subst,
@@ -1464,6 +1483,8 @@ fn lower_internal(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
+        out_of_reach: BTreeSet::new(),
         reads: false,
     };
     let mut params = Vec::new();
@@ -1539,6 +1560,7 @@ fn lower_closure(
     body: &Body,
     captures: Vec<(String, Type)>,
     params: Vec<(String, Type)>,
+    out_of_reach: BTreeSet<String>,
     inner: ExprId,
     ret: Type,
     subst: BTreeMap<(DefId, u32), Type>,
@@ -1551,7 +1573,6 @@ fn lower_closure(
         next_value: 0,
         instrs: Vec::new(),
         locals: BTreeMap::new(),
-        lexicals: BTreeMap::new(),
         types: BTreeMap::new(),
         inlining,
         subst,
@@ -1562,6 +1583,8 @@ fn lower_closure(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
+        out_of_reach,
         reads: false,
     };
     let mut values = Vec::new();
@@ -1812,14 +1835,31 @@ fn decl_def(cx: &Context<'_>, unit: usize, decl: &Decl) -> Option<DefId> {
         .map(|(id, _)| DefId { unit, decl: id.0 })
 }
 
+/// A value that a handler captured, and what binds the name it is read by.
+#[derive(Debug, Clone, Copy)]
+struct Capture {
+    value: ValueId,
+    root: Bound,
+}
+
+/// What binds a name of a handler's page: the page, and the binding in it.
+type Bound = (crate::hir::DeclId, crate::lexical::Binder);
+
+/// What a handler captured, and the signals of its page that it or a function it calls reads,
+/// and the file that it is written in.
+#[derive(Clone, Default)]
+struct OfItsPage {
+    unit: usize,
+    captured: BTreeMap<String, Capture>,
+    signals: BTreeMap<String, (Type, Option<Bound>)>,
+}
+
 struct Lower<'a> {
     cx: &'a Context<'a>,
     unit: usize,
     next_value: u32,
     instrs: Vec<Instr>,
     locals: BTreeMap<String, ValueId>,
-    /// Cached canonical lexical views, including bodies currently inlined.
-    lexicals: BTreeMap<(usize, crate::hir::DeclId), std::rc::Rc<crate::lexical::Lexical>>,
     /// Every value's type, recorded where the value is made. A `match` asks
     /// what its scrutinee is, and a field access what record it reads.
     types: BTreeMap<ValueId, Type>,
@@ -1842,15 +1882,23 @@ struct Lower<'a> {
     /// What the function being lowered returns: what `return` and `?` give.
     ret: Type,
     /// A resumable handler's captures (ADR-0058): each path it reads, by the
-    /// value the document carries for it. A read of the path is that value.
-    captured: BTreeMap<String, ValueId>,
+    /// value the document carries for it, and what binds its first name where the handler is
+    /// written. A read of the path is that value.
+    captured: BTreeMap<String, Capture>,
     /// A handler's body is being lowered: a command it calls is
     /// `Instr::Command`, which its module awaits.
     handler: bool,
     /// **The page's signals a handler reaches, by name** (ADR-0130), with
     /// their types: a read of one is `Instr::SignalGet`, an assignment to one
-    /// `Instr::SignalSet`. Empty outside a handler.
-    signals: BTreeMap<String, Type>,
+    /// `Instr::SignalSet`. And what binds one that the page declares. Empty outside a handler.
+    signals: BTreeMap<String, (Type, Option<Bound>)>,
+    /// **All that the handler holds of its page** (ADR-0486), in each function that it calls
+    /// too: one may mean what the one that calls it does not see.
+    of_its_page: Option<std::rc::Rc<OfItsPage>>,
+    /// The names of a handler's page that this code is not given: what the handler captured
+    /// and its signals, in a function value written in it. A read of one is refused, and is
+    /// no read of a declaration that has the name.
+    out_of_reach: BTreeSet<String>,
     /// **A materialization's body is being lowered** (ADR-0277): a `query
     /// R(..)` in it is a read the host answers, `pw:host/reads`.
     reads: bool,
@@ -1933,27 +1981,8 @@ fn instantiate(
 }
 
 impl<'a> Lower<'a> {
-    fn lexical(&mut self, body: &Body) -> Option<std::rc::Rc<crate::lexical::Lexical>> {
-        let key = (self.unit, body.owner);
-        if let Some(found) = self.lexicals.get(&key) {
-            return Some(found.clone());
-        }
-        let lexical = std::rc::Rc::new(crate::lexical::Lexical::build_in(
-            self.cx.hirs.get(self.unit)?,
-            body.owner,
-        )?);
-        self.lexicals.insert(key, lexical.clone());
-        Some(lexical)
-    }
-
-    fn declaration_path(&mut self, body: &Body, expr: ExprId) -> bool {
-        self.lexical(body)
-            .is_some_and(|lexical| lexical.unbound_path(body, expr))
-    }
-
-    fn expression_case(&mut self, body: &Body, expr: ExprId) -> Option<crate::values::CaseNamed> {
-        let lexical = self.lexical(body)?;
-        crate::values::case_named_at(self.cx.sigs, self.cx.ws, self.unit, body, &lexical, expr)
+    fn expression_case(&self, body: &Body, expr: ExprId) -> Option<crate::values::CaseNamed> {
+        crate::values::case_named_at(self.cx.sigs, self.cx.ws, self.unit, body, expr)
     }
 
     /// A declared type, under the type arguments this body was instantiated
@@ -1982,9 +2011,20 @@ impl<'a> Lower<'a> {
         v
     }
 
+    /// The case that `e` names, where it is the language's own: `None`, and the `Ok` of
+    /// `Ok(x)`. A local of that name is its value.
+    fn builtin_at(&self, body: &Body, e: ExprId) -> Option<BuiltinCase> {
+        match body.expr(e) {
+            Expr::Name(n) if !body.is_local(e) => self.builtin(n),
+            _ => None,
+        }
+    }
+
     /// Is `name` the language's own, here: `Some`, `None`, `Ok`, `Err` where
     /// the program declares no term of that name? The typer's rule, so the
     /// backend cannot read a constructor the checker read as a declaration.
+    /// A pattern asks this, since no local is a case: `let Ok = 5` leaves
+    /// `Ok(x) =>` what it was.
     fn builtin(&self, name: &str) -> Option<BuiltinCase> {
         let case = match name {
             "Some" => BuiltinCase::Some,
@@ -1993,9 +2033,6 @@ impl<'a> Lower<'a> {
             "Err" => BuiltinCase::Err,
             _ => return None,
         };
-        if self.locals.contains_key(name) {
-            return None;
-        }
         matches!(
             self.cx.ws.resolve_in(self.unit, Namespace::Term, name),
             Resolution::Unresolved
@@ -2622,12 +2659,12 @@ impl<'a> Lower<'a> {
         // carries for it, unless a binding in the body shadows its root.
         if !self.captured.is_empty()
             && let Some(path) = crate::resume::field_chain(body, e)
-            && let Some(v) = self.captured.get(&path).copied()
+            && let Some(Capture { value, .. }) = self.captured.get(&path).copied()
             && !self
                 .locals
                 .contains_key(path.split('.').next().unwrap_or_default())
         {
-            return Lowering::Lowered(v);
+            return Lowering::Lowered(value);
         }
         match body.expr(e) {
             Expr::Literal(l) => {
@@ -2685,12 +2722,12 @@ impl<'a> Lower<'a> {
             }
             // A placeholder body. `Unsupported`, not `Blocked`: the program is
             // perfectly well-formed and there is simply nothing to compile.
-            Expr::Name(n) if n == "todo" => Lowering::Unsupported {
+            Expr::Name(_) if body.is_a_placeholder(e) => Lowering::Unsupported {
                 construct: PLACEHOLDER,
                 span,
                 reason: "the declaration is a placeholder".to_string(),
             },
-            Expr::Name(n) if self.builtin(n) == Some(BuiltinCase::None) => {
+            Expr::Name(_) if self.builtin_at(body, e) == Some(BuiltinCase::None) => {
                 self.variant(BuiltinCase::None, None, expected, span)
             }
             // The language's own truth values, where nothing else has the
@@ -2711,8 +2748,7 @@ impl<'a> Lower<'a> {
                 Some(v) => Lowering::Lowered(v),
                 // A page's signal, read through the handler's context
                 // (ADR-0130).
-                None if self.signals.contains_key(n) => {
-                    let ty = self.signals[n].clone();
+                None if let Some(ty) = self.signal(body, e, n) => {
                     let result = self.fresh();
                     Lowering::Lowered(self.push(Instr::SignalGet {
                         result,
@@ -2727,23 +2763,30 @@ impl<'a> Lower<'a> {
                     let (def, index) = self.case_written_alone(body, e).expect("checked");
                     self.case_value(def, index, expected, span)
                 }
+                None if self.out_of_reach.contains(n) => Lowering::Unsupported {
+                    construct: "a captured value read inside a function value",
+                    span,
+                    reason: format!(
+                        "`{n}` is what the handler reads of its page; a function value's \
+                             code does not receive it (ADR-0058)"
+                    ),
+                },
                 // A declaration's name where a function is wanted: its code,
                 // as a value (ADR-0052).
                 None if matches!(expected, Some(Type::Function(..))) => {
                     self.declaration_value(body, e, expected.cloned(), span)
                 }
-                None if self.internal.borrow().captured_roots.contains(n) => {
-                    Lowering::Unsupported {
-                        construct: "a captured value read inside a function value",
-                        span,
-                        reason: format!(
-                            "`{n}` is what the handler captured; a function value's code does \
-                             not receive it (ADR-0058)"
-                        ),
-                    }
-                }
                 None => Lowering::Blocked {
                     why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
+                        _ if let Some(two) = self.two_signals(n) => two,
+                        _ if body.is_local(e) => format!("`{n}` is not bound here"),
+                        Resolution::Local(d) | Resolution::Imported { def: d, .. }
+                            if self.cx.sigs.kind_of(d) == Some(crate::hir::DeclKind::Let) =>
+                        {
+                            format!(
+                                "`{n}` is a constant that its module declares, and compiled code reads none yet"
+                            )
+                        }
                         Resolution::Local(_) | Resolution::Imported { .. } => {
                             format!("`{n}` is a function, and nothing here takes one")
                         }
@@ -2765,7 +2808,11 @@ impl<'a> Lower<'a> {
                 value
             }
             Expr::Call { callee, args } => match body.expr(*callee) {
-                Expr::Name(n) if self.builtin(n).is_some_and(BuiltinCase::has_payload) => {
+                Expr::Name(n)
+                    if self
+                        .builtin_at(body, *callee)
+                        .is_some_and(BuiltinCase::has_payload) =>
+                {
                     let case = self.builtin(n).expect("checked");
                     let [arg] = args.as_slice() else {
                         return Lowering::Blocked {
@@ -4029,7 +4076,7 @@ impl<'a> Lower<'a> {
                 ))
             }
             Expr::Name(_) | Expr::Field { .. } => {
-                if !self.declaration_path(body, f) {
+                if body.declared_path(f).is_none() {
                     return Lowering::Unsupported {
                         construct: "a local member used as a callable",
                         span,
@@ -4193,6 +4240,49 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// The type of the signal that `n` is at `e`: the page's where a binding gives it the name,
+    /// and a module's where none does. A handler may hold the page's `m` for a function that it
+    /// calls, and mean its module's by its own.
+    fn signal(&self, body: &Body, e: ExprId, n: &str) -> Option<Type> {
+        let (ty, bound) = self.signals.get(n)?;
+        (bound.is_some() == body.is_local(e)).then(|| ty.clone())
+    }
+
+    /// Why `n` is not read or set, where it is its module's signal and the handler holds the page's
+    /// of that name, for a function that it calls.
+    fn two_signals(&self, n: &str) -> Option<String> {
+        let named = self.cx.ws.resolve_in(self.unit, Namespace::Term, n);
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) = named else {
+            return None;
+        };
+        let a_modules = self.cx.sigs.kind_of(def) == Some(crate::hir::DeclKind::Signal);
+        // Asked where `signal` has answered that the one it holds is not this one.
+        let the_pages = matches!(self.signals.get(n), Some((_, Some(_))));
+        (a_modules && the_pages).then(|| {
+            format!(
+                "`{n}` is one signal here, and another in a function that this calls: give one of \
+                 them another name"
+            )
+        })
+    }
+
+    /// What the handler captured, and the page's signals, that a function it calls means by the
+    /// same names: one that is written where the page binds them, and binds none of them itself.
+    /// Of all that the handler holds, and not of what the function that calls this one sees:
+    /// one that stands before a signal may call one that reads it.
+    fn of_the_page_around(&self, callee: DefId) -> OfItsPage {
+        let hir = self.cx.hirs[callee.unit];
+        let id = crate::hir::DeclId(callee.decl);
+        let means = |name: &str, bound: Bound| crate::lexical::sees(hir, id, name, bound);
+        // A binding of the page is none of another file's.
+        let held = self.of_its_page.as_deref();
+        let held = held.filter(|p| p.unit == callee.unit);
+        let mut held = held.cloned().unwrap_or_default();
+        (held.captured).retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));
+        (held.signals).retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));
+        held
+    }
+
     /// **A call to another Pleris declaration, inlined** (ADR-0039 §4): its
     /// body, lowered with its parameters bound to the arguments.
     fn inline(
@@ -4351,16 +4441,28 @@ impl<'a> Lower<'a> {
             bound.insert(p.name.clone(), *a);
         }
         let body = self.cx.hirs[callee.unit].body(body_id);
+        // `m` in a function that a handler calls is what the function's own module means by it,
+        // and never the page's `signal m`, or what the handler captured as `m`: but in a
+        // function that the page declares, which means the page's (ADR-0486).
+        let OfItsPage {
+            captured, signals, ..
+        } = self.of_the_page_around(callee);
         let caller = (
             std::mem::replace(&mut self.locals, bound),
             self.unit,
             std::mem::replace(&mut self.subst, subst),
+        );
+        let given = (
+            std::mem::replace(&mut self.captured, captured),
+            std::mem::replace(&mut self.signals, signals),
+            std::mem::take(&mut self.out_of_reach),
         );
         self.unit = callee.unit;
         self.inlining.push(callee);
         let internal = self.internal;
         let out = in_the_body_of(internal, callee, || self.expr(body, body.root, Some(&ret)));
         self.inlining.pop();
+        (self.captured, self.signals, self.out_of_reach) = given;
         (self.locals, self.unit, self.subst) = caller;
         let v = match out {
             Lowering::Lowered(v) => v,
@@ -4680,6 +4782,7 @@ impl<'a> Lower<'a> {
             body,
             captures,
             names.into_iter().zip(param_types.iter().cloned()).collect(),
+            &self.out_of_reach | &self.signals.keys().cloned().collect(),
             inner,
             (*ret).clone(),
             self.subst.clone(),
@@ -5036,7 +5139,7 @@ impl<'a> Lower<'a> {
         };
         // A page's signal, changed through the handler's context (ADR-0130).
         if !self.locals.contains_key(n)
-            && let Some(ty) = self.signals.get(n).cloned()
+            && let Some(ty) = self.signal(body, lhs, n)
         {
             if self.in_lambda > 0 {
                 return Lowering::Unsupported {
@@ -5074,10 +5177,10 @@ impl<'a> Lower<'a> {
             .copied()
             .filter(|v| self.vars.contains(v))
         else {
-            return Lowering::Blocked {
-                why: format!("`{n}` is not a mutable binding; the checker refuses it (PW0611)"),
-                span,
-            };
+            let why = self.two_signals(n).unwrap_or_else(|| {
+                format!("`{n}` is not a mutable binding; the checker refuses it (PW0611)")
+            });
+            return Lowering::Blocked { why, span };
         };
         if self.in_lambda > 0 {
             return Lowering::Unsupported {
@@ -5497,7 +5600,7 @@ impl<'a> Lower<'a> {
         // the backend knew only fields, and the page's own count did not build.
         if field.is_none()
             && let Some(member) = self.cx.sigs.member_by_in(
-                self.cx.sigs.module_name(self.unit),
+                self.inlining.last().copied(),
                 crate::signatures::Receiver::Nominal(def),
                 name,
             )
@@ -6496,7 +6599,7 @@ impl<'a> Lower<'a> {
             return self.call_value(body, f, &ps, *r, args, piped, span);
         }
 
-        if !self.declaration_path(body, callee) {
+        if body.declared_path(callee).is_none() {
             return Lowering::Unsupported {
                 construct: "a local member used as a callable",
                 span,

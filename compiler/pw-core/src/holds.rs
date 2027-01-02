@@ -31,7 +31,6 @@ use std::collections::BTreeSet;
 
 use crate::diagnostics::{Detector, Diagnostic, Related, Repair, Severity};
 use crate::hir::{AttrValue, BinOp, Body, DeclId, DeclKind, Expr, ExprId, Hir, Node, NodeId, UnOp};
-use crate::lexical::Lexical;
 use crate::resolve::{DefId, Namespace, Resolution, Workspace};
 use crate::signatures::Signatures;
 
@@ -157,13 +156,12 @@ pub fn asked(
     let Some(body) = d.body.map(|b| hir.body(b)) else {
         return out;
     };
-    let lexical = Lexical::build_in(hir, decl);
     let handlers = handler_exprs(body);
     for e in body.walk() {
         let Expr::Name(n) = body.expr(e) else {
             continue;
         };
-        if handlers.contains(&e) || lexical.as_ref().is_some_and(|l| l.binder(e).is_some()) {
+        if handlers.contains(&e) || body.is_local(e) {
             continue;
         }
         if let Named::Asked(_) = named(hirs, ws, sigs, unit, n) {
@@ -258,8 +256,7 @@ pub fn check(hirs: &[&Hir], ws: &Workspace, sigs: &Signatures, unit: usize) -> V
         let Some(body) = decl.body.map(|b| hir.body(b)) else {
             continue;
         };
-        let lexical = Lexical::build_in(hir, id);
-        let bound = |e: ExprId| lexical.as_ref().is_some_and(|l| l.binder(e).is_some());
+        let bound = |e: ExprId| body.is_local(e);
         let handlers = handler_exprs(body);
         let callees: BTreeSet<ExprId> = body
             .walk()
@@ -582,7 +579,9 @@ fn required(
         let Expr::Call { callee, .. } = body.expr(e) else {
             continue;
         };
-        let path = crate::infer::path_of(body, *callee);
+        let Some(path) = body.declared_path(*callee) else {
+            continue;
+        };
         let def = match ws.resolve_path_in(unit, Namespace::Term, &path) {
             Resolution::Local(d) | Resolution::Imported { def: d, .. } => d,
             _ => continue,

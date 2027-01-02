@@ -1,0 +1,30 @@
+// `zq`, or `t`.
+// PW6601 `t.add`: did not lower: the backend does not lower a local member used as a callable yet: this callable value needs receiver lowering
+module t
+
+import List
+
+opaque type Key = String
+type Ends = Ends { next: fn(Int) -> Int }
+
+fn next(a: Int) -> Int !{} { a }
+
+command add(k: Int) -> Result<Int, String>
+    requires      Anyone
+    idempotent_by Key
+{
+    let zq = Ends { next: (x) => x + 1 }
+    let all = List.map([1, k], zq.next)
+    Ok(List.fold(all, 0, (so_far, one) => so_far + one))
+}
+
+page Home() {
+    route "/p"
+    signal n: Int = 1
+    view {
+        <title>x</title>
+        <main>
+            <button type="button" on:press={() => { match add(n) { Ok(_) => { n = 2 } Err(_) => { n = 3 } } }}>{n}</button>
+        </main>
+    }
+}
