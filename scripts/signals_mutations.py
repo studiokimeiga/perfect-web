@@ -58,14 +58,14 @@ MUTANTS = [
     (
         "a handler cannot read a signal",
         LOWER,
-        "                None if self.signals.contains_key(n) => {\n",
-        "                None if false => {\n",
+        "                None if let Some(ty) = self.signal(body, e, n) => {\n",
+        "                None if let Some(ty) = None::<Type> => {\n",
     ),
     (
         "a handler cannot change a signal",
         LOWER,
-        "            && let Some((ty, _)) = self.signals.get(n).cloned()\n",
-        "            && let Some((ty, _)) = None::<(Type, Option<Bound>)>\n",
+        "            && let Some(ty) = self.signal(body, lhs, n)\n",
+        "            && let Some(ty) = None::<Type>\n",
     ),
     (
         "a part a signal decides is a query's",

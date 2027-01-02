@@ -134,9 +134,16 @@ The rule that keeps a private value out of a document (PW5007, PW5018) was asked
 of `shop`, and not of what a member makes of it. A page that shows `{shop.key}`,
 where `key` gives a `Secret<Payments>`, was refused (PW5003). A button that reads
 it was not told so: it was refused because a `Secret` made in a program does not
-compile yet (PW6601), which is no rule. Nothing private was ever sent this way: a
-user's, a session's and an organization's handle are the platform's alone to make
-(PW5037), and a value that holds a secret is itself a secret's.
+compile yet (PW6601), which is no rule. Nothing private was sent by what a program
+makes: a user's, a session's and an organization's handle are the platform's alone
+to make (PW5037), and a value that a program makes of a secret is itself a
+secret's.
+
+**Not repaired here**: a record that a host function gives may have a `Secret`
+field that its type states, and a label says nothing of it. `{r.key}` is refused
+(PW5003), and a handler that holds `r` whole is given the record, its `key` with
+it; `log.public(r)` logs it. That is older than these values, and is a change of
+its own: what a type holds is part of its value's label.
 
 Now each path that a handler reads is asked as the value it is read from is. A
 value that is refused is told once, and not again for what is read of it. An

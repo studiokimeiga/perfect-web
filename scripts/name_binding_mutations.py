@@ -407,6 +407,12 @@ MUTANTS = [
         "                let which = match named(written) && !named(held) {\n",
         "                let which = match named(written) {\n",
     ),
+    (
+        "a button's own name is read as the page's signal of its spelling",
+        LOWER,
+        "        (bound.is_some() == body.is_local(e)).then(|| ty.clone())\n",
+        "        let _ = (bound, body, e);\n        Some(ty.clone())\n",
+    ),
 ]
 
 CARGO = ["cargo", "test", "--quiet", "--locked", "--no-fail-fast", "-p", "pw-core", "--test"]

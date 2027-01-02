@@ -502,13 +502,13 @@ fn what_no_host_computes_for_a_handler_is_refused() {
 /// the way until 2027-01-01, where a function says that what it makes of a public text is secret.
 #[test]
 fn what_a_member_gives_a_handler_is_held_to_the_pages_privacy() {
-    let secret = "import capability.{ Secret, Payments }\n\n\
+    let keys = "import capability.{ Secret, Payments }\n\n\
         fn key(s: Shop) -> Secret<Payments> !{} { Secret(s.name) }\n\
         fn keyed(k: Secret<Payments>) -> Int !{} { 1 }\n\n";
     let page = |markup: &str, sold: &str| {
         let declared = "view Sold(s: Shop) !{} {\n    <b>";
         page(markup)
-            .replace("module t\n\n", &format!("module t\n\n{secret}"))
+            .replace("module t\n\n", &format!("module t\n\n{keys}"))
             // A page for everyone: one that is cached for a reader says for whom (PW5018).
             .replace("    cache private\n", "")
             .replace(
