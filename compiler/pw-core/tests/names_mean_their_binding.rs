@@ -818,12 +818,47 @@ fn a_handler_may_mean_its_modules_by_what_a_function_it_calls_means_the_pages() 
         assert!(told.contains(constant), "{does}: {told}");
     }
     assert_eq!(told("let m: Int = 7", "", "sent = g(1)"), "");
-    // And where the module's is a signal, one handler reads two by one name.
-    let two = told("signal m: Int", "provide m = 7", "sent = m + g(1)");
-    assert!(
-        two.contains("read as the signal `m`") && two.contains("is two signals"),
-        "{two}"
+    // And where the module's is a signal, one handler reads two by one name, and is told no more.
+    for does in [
+        "sent = m + g(1)",
+        "m = 50; sent = g(1)",
+        "sent = g(1); m = 50",
+    ] {
+        let two = told("signal m: Int", "provide m = 7", does);
+        assert!(
+            two.contains("read as the signal `m`") && two.contains("is two signals"),
+            "{two}"
+        );
+        for line in two.lines() {
+            let says = line.contains("is two signals") || line.contains("`m` is one signal here");
+            assert!(says, "{does}: {line}");
+        }
+    }
+}
+
+/// A function that a handler calls may call another, which means by a name what the first does not
+/// see: what stands after the first, or what another binding hides from it. No name is used twice
+/// in the first two of these.
+#[test]
+fn a_called_function_means_its_own_and_not_what_its_caller_sees() {
+    let given = |page: &str, press: &str| {
+        let markup =
+            format!("<button type=\"button\" on:press={{() => sent = {press}}}>x</button>");
+        pressed("", page, &markup).expect("it builds").0
+    };
+    let sent = "signal sent: Int = 0";
+    let after = format!(
+        "{sent}\n    fn twice(a: Int) -> Int !{{}} {{ add(a) + add(a) }}\n    \
+         signal step: Int = 2\n    fn add(a: Int) -> Int !{{}} {{ a + step }}"
     );
+    let run = given(&after, "twice(1)");
+    assert_eq!(run.matches("context.get(\"step\")").count(), 2, "{run}");
+    let hidden = format!(
+        "{sent}\n    signal n: Int = 5\n    fn g1(a: Int) -> Int !{{}} {{ a + n }}\n    \
+         let n = query Count()\n    fn g2(a: Int) -> Int !{{}} {{ g1(a) + 1 }}"
+    );
+    let run = given(&hidden, "g2(1)");
+    assert_eq!(run.matches("context.get(\"n").count(), 1, "{run}");
 }
 
 /// An element says once which signal each of its handlers means by a name, so two that mean two by

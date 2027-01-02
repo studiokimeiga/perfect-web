@@ -142,7 +142,7 @@ secret's.
 **Not repaired here**: a record that a host function gives may have a `Secret`
 field that its type states, and a label says nothing of it. `{r.key}` is refused
 (PW5003), and a handler that holds `r` whole is given the record, its `key` with
-it; `log.public(r)` logs it. That is older than these values, and is a change of
+it; `log.public(r)` is accepted. That is older than these values, and is a change of
 its own: what a type holds is part of its value's label.
 
 Now each path that a handler reads is asked as the value it is read from is. A

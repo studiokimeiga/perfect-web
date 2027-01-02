@@ -63,8 +63,9 @@ Each of these was run with the compiler before this change:
 5. **A function that a handler calls reads nothing of the page because it is spelled so.** What it
    names, its own module means. One that is written in the page, or in a function there, means what
    the page's own code means where it stands. A signal that it means is carried by the button, whether
-   or not the handler reads it itself. An answer or a parameter is where the handler reads it too, and
-   is refused as "not bound here" where it does not. What a function around it binds is not handed to
+   or not the handler reads it itself, and whichever function calls this one: a function that stands
+   before a signal may call one that stands after it, which reads it. An answer or a parameter is
+   where the handler reads it too, and is refused as "not bound here" where it does not. What a function around it binds is not handed to
    it yet: that is refused. A handler's own code means what stands before its markup, so it can mean its
    module's `m` and call a function that means the page's: each is read as its own, or is refused.
 6. **A later binding does not keep an earlier one's `mut`**: `let mut x`, then `use x = 5`, then

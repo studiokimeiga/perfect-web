@@ -495,6 +495,7 @@ pub fn function(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
         out_of_reach: BTreeSet::new(),
         reads: decl.kind == DeclKind::Materialize,
     };
@@ -739,6 +740,7 @@ pub fn handler(
         captured: BTreeMap::new(),
         handler: true,
         signals: BTreeMap::new(),
+        of_its_page: None,
         out_of_reach: BTreeSet::new(),
         reads: false,
     };
@@ -823,6 +825,11 @@ pub fn handler(
         captured.push((v, ty));
         paths.push(path);
     }
+    f.of_its_page = Some(std::rc::Rc::new(OfItsPage {
+        unit,
+        captured: f.captured.clone(),
+        signals: f.signals.clone(),
+    }));
     // The event, after the captures: the module decodes it from what the
     // listener read (ADR-0138).
     let takes_event = event.is_some();
@@ -1200,6 +1207,7 @@ fn lifted<'a>(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
         out_of_reach: BTreeSet::new(),
         reads: false,
     };
@@ -1475,6 +1483,7 @@ fn lower_internal(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
         out_of_reach: BTreeSet::new(),
         reads: false,
     };
@@ -1574,6 +1583,7 @@ fn lower_closure(
         captured: BTreeMap::new(),
         handler: false,
         signals: BTreeMap::new(),
+        of_its_page: None,
         out_of_reach,
         reads: false,
     };
@@ -1835,6 +1845,15 @@ struct Capture {
 /// What binds a name of a handler's page: the page, and the binding in it.
 type Bound = (crate::hir::DeclId, crate::lexical::Binder);
 
+/// What a handler captured, and the signals of its page that it or a function it calls reads,
+/// and the file that it is written in.
+#[derive(Clone, Default)]
+struct OfItsPage {
+    unit: usize,
+    captured: BTreeMap<String, Capture>,
+    signals: BTreeMap<String, (Type, Option<Bound>)>,
+}
+
 struct Lower<'a> {
     cx: &'a Context<'a>,
     unit: usize,
@@ -1873,6 +1892,9 @@ struct Lower<'a> {
     /// their types: a read of one is `Instr::SignalGet`, an assignment to one
     /// `Instr::SignalSet`. And what binds one that the page declares. Empty outside a handler.
     signals: BTreeMap<String, (Type, Option<Bound>)>,
+    /// **All that the handler holds of its page** (ADR-0486), in each function that it calls
+    /// too: one may mean what the one that calls it does not see.
+    of_its_page: Option<std::rc::Rc<OfItsPage>>,
     /// The names of a handler's page that this code is not given: what the handler captured
     /// and its signals, in a function value written in it. A read of one is refused, and is
     /// no read of a declaration that has the name.
@@ -2756,6 +2778,7 @@ impl<'a> Lower<'a> {
                 }
                 None => Lowering::Blocked {
                     why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
+                        _ if let Some(two) = self.two_signals(body, e, n) => two,
                         _ if body.is_local(e) => format!("`{n}` is not bound here"),
                         Resolution::Local(d) | Resolution::Imported { def: d, .. }
                             if self.cx.sigs.kind_of(d) == Some(crate::hir::DeclKind::Let) =>
@@ -4225,25 +4248,38 @@ impl<'a> Lower<'a> {
         (bound.is_some() == body.is_local(e)).then(|| ty.clone())
     }
 
+    /// Why `n`, at `e`, is not read or set, where it is its module's signal and the handler holds
+    /// the page's of that name, for a function that it calls.
+    fn two_signals(&self, body: &Body, e: ExprId, n: &str) -> Option<String> {
+        let named = self.cx.ws.resolve_in(self.unit, Namespace::Term, n);
+        let (Resolution::Local(def) | Resolution::Imported { def, .. }) = named else {
+            return None;
+        };
+        let a_modules = self.cx.sigs.kind_of(def) == Some(crate::hir::DeclKind::Signal);
+        let two = a_modules && !body.is_local(e) && self.signals.contains_key(n);
+        two.then(|| {
+            format!(
+                "`{n}` is one signal here, and another in a function that this calls: give one of \
+                 them another name"
+            )
+        })
+    }
+
     /// What the handler captured, and the page's signals, that a function it calls means by the
     /// same names: one that is written where the page binds them, and binds none of them itself.
-    #[allow(clippy::type_complexity)]
-    fn of_the_page_around(
-        &self,
-        callee: DefId,
-    ) -> (
-        BTreeMap<String, Capture>,
-        BTreeMap<String, (Type, Option<Bound>)>,
-    ) {
+    /// Of all that the handler holds, and not of what the function that calls this one sees:
+    /// one that stands before a signal may call one that reads it.
+    fn of_the_page_around(&self, callee: DefId) -> OfItsPage {
         let hir = self.cx.hirs[callee.unit];
         let id = crate::hir::DeclId(callee.decl);
-        // A function of another file is reached through one at the top of that file, which sees
-        // nothing of the page, and what it calls is given no more than it was.
         let means = |name: &str, bound: Bound| crate::lexical::sees(hir, id, name, bound);
-        let (mut captured, mut signals) = (self.captured.clone(), self.signals.clone());
-        captured.retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));
-        signals.retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));
-        (captured, signals)
+        // A binding of the page is none of another file's.
+        let held = self.of_its_page.as_deref();
+        let held = held.filter(|p| p.unit == callee.unit);
+        let mut held = held.cloned().unwrap_or_default();
+        (held.captured).retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));
+        (held.signals).retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));
+        held
     }
 
     /// **A call to another Pleris declaration, inlined** (ADR-0039 §4): its
@@ -4407,7 +4443,9 @@ impl<'a> Lower<'a> {
         // `m` in a function that a handler calls is what the function's own module means by it,
         // and never the page's `signal m`, or what the handler captured as `m`: but in a
         // function that the page declares, which means the page's (ADR-0486).
-        let (captured, signals) = self.of_the_page_around(callee);
+        let OfItsPage {
+            captured, signals, ..
+        } = self.of_the_page_around(callee);
         let caller = (
             std::mem::replace(&mut self.locals, bound),
             self.unit,
@@ -5138,10 +5176,10 @@ impl<'a> Lower<'a> {
             .copied()
             .filter(|v| self.vars.contains(v))
         else {
-            return Lowering::Blocked {
-                why: format!("`{n}` is not a mutable binding; the checker refuses it (PW0611)"),
-                span,
-            };
+            let why = self.two_signals(body, lhs, n).unwrap_or_else(|| {
+                format!("`{n}` is not a mutable binding; the checker refuses it (PW0611)")
+            });
+            return Lowering::Blocked { why, span };
         };
         if self.in_lambda > 0 {
             return Lowering::Unsupported {

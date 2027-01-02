@@ -290,7 +290,7 @@ MUTANTS = [
     (
         "a function that a handler calls reads the page's signals",
         LOWER,
-        "        signals.retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));\n",
+        "        (held.signals).retain(|name, (_, bound)| bound.is_some_and(|b| means(name, b)));\n",
         "",
     ),
     (
@@ -308,7 +308,8 @@ MUTANTS = [
     (
         "a function that a handler calls reads what the handler captured",
         LOWER,
-        "        captured.retain(|path, c| means(path.split('.').next().unwrap_or_default(), c.root));\n",
+        "        (held.captured).retain(|path, c| "
+        "means(path.split('.').next().unwrap_or_default(), c.root));\n",
         "",
     ),
     (
@@ -412,6 +413,26 @@ MUTANTS = [
         LOWER,
         "        (bound.is_some() == body.is_local(e)).then(|| ty.clone())\n",
         "        let _ = (bound, body, e);\n        Some(ty.clone())\n",
+    ),
+    (
+        "a called function is given no more of the page than the one that calls it",
+        LOWER,
+        "        let held = held.filter(|p| p.unit == callee.unit);\n",
+        "        let (captured, signals) = (self.captured.clone(), self.signals.clone());\n"
+        "        let own = OfItsPage { unit: self.unit, captured, signals };\n"
+        "        let held = Some(&own);\n",
+    ),
+    (
+        "a function of another file is given what it binds alike",
+        LOWER,
+        "        let held = held.filter(|p| p.unit == callee.unit);\n",
+        "        let held = held.filter(|p| p.unit == callee.unit || true);\n",
+    ),
+    (
+        "a handler that means two signals by one name is told that one is a function",
+        LOWER,
+        "        let two = a_modules && ",
+        "        let two = false && a_modules && ",
     ),
 ]
 
