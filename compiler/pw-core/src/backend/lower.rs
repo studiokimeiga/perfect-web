@@ -2778,7 +2778,7 @@ impl<'a> Lower<'a> {
                 }
                 None => Lowering::Blocked {
                     why: match self.cx.ws.resolve_in(self.unit, Namespace::Term, n) {
-                        _ if let Some(two) = self.two_signals(body, e, n) => two,
+                        _ if let Some(two) = self.two_signals(n) => two,
                         _ if body.is_local(e) => format!("`{n}` is not bound here"),
                         Resolution::Local(d) | Resolution::Imported { def: d, .. }
                             if self.cx.sigs.kind_of(d) == Some(crate::hir::DeclKind::Let) =>
@@ -4248,16 +4248,17 @@ impl<'a> Lower<'a> {
         (bound.is_some() == body.is_local(e)).then(|| ty.clone())
     }
 
-    /// Why `n`, at `e`, is not read or set, where it is its module's signal and the handler holds
-    /// the page's of that name, for a function that it calls.
-    fn two_signals(&self, body: &Body, e: ExprId, n: &str) -> Option<String> {
+    /// Why `n` is not read or set, where it is its module's signal and the handler holds the page's
+    /// of that name, for a function that it calls.
+    fn two_signals(&self, n: &str) -> Option<String> {
         let named = self.cx.ws.resolve_in(self.unit, Namespace::Term, n);
         let (Resolution::Local(def) | Resolution::Imported { def, .. }) = named else {
             return None;
         };
         let a_modules = self.cx.sigs.kind_of(def) == Some(crate::hir::DeclKind::Signal);
-        let two = a_modules && !body.is_local(e) && self.signals.contains_key(n);
-        two.then(|| {
+        // Asked where `signal` has answered that the one it holds is not this one.
+        let the_pages = matches!(self.signals.get(n), Some((_, Some(_))));
+        (a_modules && the_pages).then(|| {
             format!(
                 "`{n}` is one signal here, and another in a function that this calls: give one of \
                  them another name"
@@ -5176,7 +5177,7 @@ impl<'a> Lower<'a> {
             .copied()
             .filter(|v| self.vars.contains(v))
         else {
-            let why = self.two_signals(body, lhs, n).unwrap_or_else(|| {
+            let why = self.two_signals(n).unwrap_or_else(|| {
                 format!("`{n}` is not a mutable binding; the checker refuses it (PW0611)")
             });
             return Lowering::Blocked { why, span };

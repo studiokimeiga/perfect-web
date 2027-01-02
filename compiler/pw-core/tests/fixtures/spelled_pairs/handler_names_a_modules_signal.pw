@@ -1,0 +1,29 @@
+// `zq`, or `step`.
+module t
+
+signal step: Int
+
+view Count() {
+    signal n: Int = 0
+    <button type="button" on:press={() => {
+        let zq = n + 1
+        n = zq
+    }}>{n} by {step}</button>
+}
+
+view Two() {
+    provide step = 2
+    <Count />
+}
+
+page Home() {
+    route "/p"
+    provide step = 4
+    view {
+        <title>x</title>
+        <main>
+            <p>{step}</p>
+            <Two />
+        </main>
+    }
+}

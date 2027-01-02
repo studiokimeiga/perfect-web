@@ -419,8 +419,8 @@ MUTANTS = [
     (
         "a handler that means two signals by one name is told that one is a function",
         LOWER,
-        "        let two = a_modules && ",
-        "        let two = false && a_modules && ",
+        "        (a_modules && the_pages).then(|| {",
+        "        (false && a_modules && the_pages).then(|| {",
     ),
 ]
 
