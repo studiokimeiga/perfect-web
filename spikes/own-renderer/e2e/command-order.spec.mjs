@@ -155,3 +155,193 @@ test("three presses, each later one on a quicker way, run in the order pressed",
   await expect(page.locator("#cart-lines")).toContainText("Cold Brew");
   await expect(page.locator("#cart-lines")).not.toContainText("Espresso");
 });
+
+/** What the host answers a command past those it takes at once (ADR-0460):
+ * nothing ran. */
+const busy = {
+  status: 409,
+  contentType: "application/json",
+  body: JSON.stringify({ committed: false, early: true, busy: true, after: null }),
+};
+
+test("a command the host is too busy for is sent again after a pause, and runs once", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  const added = sent(page, "add_to_cart");
+  const at = [];
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    at.push(Date.now());
+    return at.length <= 2 ? route.fulfill(busy) : route.continue();
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  // Shown while it is sent again, and kept once it is answered.
+  await expect(page.locator("#cart-lines li")).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => window.__pw.pressing()), { timeout: 10_000 }).toBe(0);
+  expect(added).toHaveLength(3);
+  expect(new Set(added.map((a) => a.interaction)).size).toBe(1);
+  await expect(page.locator("[data-pw-handler-error]")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await ready(page, "/stores/47");
+  await expect(page.locator("#cart-count")).toHaveText("1");
+});
+
+test("a command the host stays too busy for is sent four times, and its reader is told", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  const added = sent(page, "add_to_cart");
+  const at = [];
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    at.push(Date.now());
+    return route.fulfill(busy);
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.locator("[data-pw-handler-error]")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator(".pw-refusal")).toHaveText(/^This could not be sent\./);
+  expect(added).toHaveLength(4);
+  // The three pauses are drawn below one, two and four seconds: together they
+  // are this short once in ten thousand runs.
+  expect(at[3] - at[0]).toBeGreaterThan(150);
+  await expect(page.locator("#cart-count")).toHaveText("0");
+  // The next press is as any other.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.locator("#cart-count")).toHaveText("1");
+});
+
+/** What a reader is told of a press that may have run (ADR-0460). */
+const PERHAPS = "No answer came, so this may have gone through. Look before trying again.";
+
+for (const [then, answer] of [
+  ["stays too busy for it", busy],
+  ["refuses it", { status: 503, body: "" }],
+  // As a host that waited nine seconds for the one that ran it, and gave up.
+  ["commits nothing", { status: 202, body: JSON.stringify({ committed: false }) }],
+]) {
+  test(`a press whose first sending ran unheard, where the host then ${then}, is told that it may have`, async ({
+    page,
+  }) => {
+    await ready(page, "/stores/47?deadline=1500");
+    // The first runs, and its answer never comes: given up at its deadline.
+    let sends = 0;
+    let ran;
+    const first = new Promise((resolve) => (ran = resolve));
+    await page.route("**/command/store.page.add_to_cart", async (route) => {
+      sends += 1;
+      if (sends > 1) return route.fulfill(answer);
+      ran((await route.fetch()).status());
+    });
+    await page.getByRole("button", { name: "Add Espresso" }).click();
+    expect(await first).toBe(202);
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS, { timeout: 15_000 });
+    // As the reader finds by looking: once, and not to be made again.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await ready(page, "/stores/47");
+    await expect(page.locator("#cart-count")).toHaveText("1");
+  });
+}
+
+test("a press whose first sending had no answer is told the error its second was answered", async ({
+  page,
+}) => {
+  await ready(page, "/stores/47");
+  let sends = 0;
+  const soldOut = { $case: "err", value: { $case: "item-unavailable", value: "espresso" } };
+  await page.route("**/command/store.page.add_to_cart", (route) => {
+    sends += 1;
+    if (sends === 1) return route.abort("connectionreset");
+    return route.fulfill({ status: 202, body: JSON.stringify({ committed: false, result: soldOut }) });
+  });
+  await page.getByRole("button", { name: "Add Espresso" }).click();
+  await expect(page.getByText("That item just sold out.")).toBeVisible({ timeout: 15_000 });
+  expect(sends).toBe(2);
+  await expect(page.locator(".pw-refusal")).toHaveCount(0);
+});
+
+/** `demo.pick`, whose command declares no `retry`: a press is one send. */
+const PICKS = "/page/demo.pick.PickPage~ui?first=espresso&second=cortado";
+const NOT_SENT = "This could not be sent. Check the connection and try again.";
+
+for (const [how, dropped] of [
+  ["before its answer", async () => {}],
+  // The page's own word for the network, by the time the send fails.
+  ["and the network with it", (page) => page.context().setOffline(true)],
+]) {
+  test(`a press with no resend whose connection is lost ${how} is told that it may have run`, async ({
+    page,
+  }) => {
+    await ready(page, PICKS);
+    let ran;
+    await page.route("**/command/demo.pick.pick", async (route) => {
+      ran = (await route.fetch()).status();
+      await dropped(page);
+      await route.abort("connectionreset");
+    });
+    await page.locator("#first button").click();
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
+    expect(ran).toBe(202);
+    await page.context().setOffline(false);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
+test("a press with no resend whose answer is cut off is told that it may have run", async ({ page }) => {
+  // The host answers whole, and the page is given an answer whose body breaks.
+  await page.addInitScript(() => {
+    const fetched = window.fetch;
+    window.fetch = async function (input, init) {
+      const answer = await fetched.call(this, input, init);
+      if (!String(input).includes("/command/")) return answer;
+      window.__ran = answer.status;
+      const broken = new ReadableStream({ start: (c) => c.error(new TypeError("cut off")) });
+      return new Response(broken, { status: answer.status });
+    };
+  });
+  await ready(page, PICKS);
+  await page.locator("#first button").click();
+  await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
+  expect(await page.evaluate(() => window.__ran)).toBe(202);
+});
+
+for (const [what, path, press] of [
+  ["with no resend", PICKS, (page) => page.locator("#first button")],
+  ["sent again each time", "/stores/47", (page) => page.getByRole("button", { name: "Add Espresso" })],
+]) {
+  test(`a press made offline, ${what}, is told that it could not be sent`, async ({ page }) => {
+    await ready(page, path);
+    // Its handler is here before the network goes.
+    await press(page).click();
+    await expect.poll(() => page.evaluate(() => window.__pw.pressing())).toBe(0);
+    await expect(page.locator(".pw-refusal")).toHaveCount(0);
+    await page.context().setOffline(true);
+    try {
+      await press(page).click();
+      await expect(page.locator(".pw-refusal")).toHaveText(NOT_SENT, { timeout: 15_000 });
+    } finally {
+      await page.context().setOffline(false);
+    }
+  });
+}
+
+test("a press whose outcome the host does not know is told so, and one that failed is told that", async ({
+  page,
+}) => {
+  await ready(page, PICKS);
+  const said = page.locator(".pw-refusal");
+  for (const [status, body, words] of [
+    [503, { outcome: "unknown", error: "x" }, "It is not known whether this went through. Look before trying again."],
+    [500, { error: "x" }, "This did not work. Try again."],
+    [400, { outcome: "unknown", error: "x" }, "It is not known whether this went through. Look before trying again."],
+    [500, null, "This did not work. Try again."],
+    [202, { committed: false }, "This did not work. Try again."],
+    [403, { outcome: "unknown", refused: "session-changed", says: "Reload." }, "Reload."],
+  ]) {
+    await page.route("**/command/demo.pick.pick", (route) =>
+      route.fulfill({ status, contentType: "application/json", body: body ? JSON.stringify(body) : "" }),
+    );
+    await page.locator("#first button").click();
+    await expect(said, `${status} ${JSON.stringify(body)}`).toHaveText(words);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
+});

@@ -55,6 +55,7 @@ HOST_NAMES = [
     "identity::invocation_tests::a_kept_session_is_no_ones_where_no_one_signs_in",
     "identity::tests::an_origin_is_a_scheme_a_host_and_a_port",
     "tests::prerender::a_page_where_the_development_server_has_a_route_is_the_programs",
+    "tests::production_host::a_database_for_an_adapter_written_by_hand_is_refused",
     "tests::production_host::a_database_is_on_this_machine_or_refused",
     "tests::production_host::a_development_server_is_not_at_a_public_origin",
     "tests::production_host::a_dictionary_that_schedules_is_refused",
@@ -161,10 +162,19 @@ MUTANTS = [
     ("a database elsewhere is reached", "host", HOST,
      "is_some_and(|url| !is_on_this_machine(&url))", "is_some_and(|url| !is_on_this_machine(&url) && false)"),
     ("a database's address is said", "host", HOST,
-     '            "{name} is no database on this machine (its socket, or its loopback): this server \\\n'
-     '             speaks to one without TLS"\n        )\n',
-     '            "{name} is no database on this machine (its socket, or its loopback): this server \\\n'
-     '             speaks to one without TLS: {:?}", said(name)\n        )\n'),
+     '            "{TABLES} is no database on this machine (its socket, or its loopback): this server \\\n'
+     '             speaks to one without TLS"\n        ));\n',
+     '            "{TABLES} is no database on this machine (its socket, or its loopback): this server \\\n'
+     '             speaks to one without TLS: {:?}", said(TABLES)\n        ));\n'),
+    # ADR-0460: the adapters written by hand are not a production deployment's.
+    ("a database for an adapter written by hand is opened", "host", HOST,
+     "BY_HAND.iter().filter(|name| said(name).is_some());", "BY_HAND.iter().filter(|name| said(name).is_some() && false);"),
+    ("one of the two adapters written by hand is opened", "host", HOST,
+     "BY_HAND.iter().filter(|name| said(name).is_some());", "BY_HAND.iter().skip(1).filter(|name| said(name).is_some());"),
+    ("the address of a database for an adapter written by hand is said", "host", HOST,
+     'use {TABLES}, for tables the program declares"\n', 'use {TABLES}, for tables the program declares: {:?}", said(name)\n'),
+    ("a program is told to name a database it would be refused", "host", HOST,
+     "        Some(name) if BY_HAND.contains(&name) => Some(format!(", "        Some(name) if BY_HAND.contains(&name) && false => Some(format!("),
     ("one host here is enough", "host", HOST,
      "names.iter().all(is_here)", "names.iter().any(is_here)"),
     ("where a host's name is said to be is not read", "host", HOST,
@@ -182,7 +192,7 @@ MUTANTS = [
     ("a scheduled run is kept in memory", "host", HOST,
      'self.imports("store:") || self.imports(SCHEDULES)', 'self.imports("store:")'),
     ("declared tables are kept in memory", "host", HOST,
-     '            Some("PW_TABLES_DATABASE_URL")\n', "            None\n"),
+     "            Some(TABLES)\n", "            None\n"),
     ("uploads are kept beside the build", "host", HOST,
      '        (!program.uploads.is_empty(), "PW_BLOB_DIR", LOST),\n', ""),
     ("an upload no one may send is taken", "host", HOST,

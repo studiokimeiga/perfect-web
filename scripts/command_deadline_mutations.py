@@ -56,7 +56,7 @@ MUTANTS = [
         "browser",
         RUNTIME,
         "      const why = unheard.signal.aborted ? ` within ${sendDeadline} ms` : ` (${error.message ?? error})`;\n",
-        "      if (unheard.signal.aborted) throw new Unreachable(component, error);\n"
+        "      if (unheard.signal.aborted) throw new Unreachable(component, error, true);\n"
         "      const why = unheard.signal.aborted ? ` within ${sendDeadline} ms` : ` (${error.message ?? error})`;\n",
     ),
     (

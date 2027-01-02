@@ -159,3 +159,24 @@ at its deadline while the command it names is unanswered was held for it, not
 lost: as an early answer is, it is sent again once each command sent before
 it is answered or has failed, naming none, and is no resend of the `retry`
 clause's.
+
+## Amended by ADR-0460 (2026-12-27)
+
+Decision 2's "as long as it takes" is ten seconds from when the wait began,
+as long as a page gives each send (ADR-0381). A command that names itself, or
+whose names lead back to it, is answered early at once. And so many commands are
+under way at a time, of a session and of the host, and half as many of the
+host's wait: one past them is answered early too, with `"busy": true`, before
+anything is done for it. Its page sends it again after a pause, three times, and
+then tells its reader that it could not be sent; or, where an earlier sending of
+it had no answer, that it may have gone through.
+
+An early answer always says that nothing ran. A page that gave up on a send after
+ten seconds knows less: the command may have waited all that time, or have run at
+the end of it. It is sent again under its interaction, and the host runs an
+interaction once, whatever its command declares. Until ADR-0460 it did so only
+for a command with `idempotent_by`, and one without could run twice here.
+
+So each command that commits leaves a record for a day: its answer, readable,
+since the press sent again is answered with it, and of what was sent a digest.
+The nightly copies of the database hold it for as long as they are kept.

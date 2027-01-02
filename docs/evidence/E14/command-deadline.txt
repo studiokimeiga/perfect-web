@@ -1,8 +1,7 @@
 ADR-0381 - a command's send is answered within its deadline, or it is no answer
 
 produced by: just e14-command-deadline
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 307eaa8a059b40340e5b1af5ef3bfd17f1d17ac3
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0
@@ -11,383 +10,343 @@ playwright: Version 1.58.0
 
 test tests::a_dropped_command_connection_is_answered_by_nothing ... ok
 test tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up ... ok
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1236 filtered out; finished in 4.98s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1466 filtered out; finished in 4.47s
 
 == the deadline in three engines (e2e/command-deadline.spec.mjs)
 
-  30 passed (1.3m)
+  30 passed (44.9s)
 
 == mutation controls (scripts/command_deadline_mutations.py)
 
 baseline (browser): 10 passed, 0 failed
 baseline (cargo): 1 passed, 0 failed
-  1) [chromium] › e2e/command-deadline.spec.mjs:126:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
+  1) [chromium] › e2e/command-deadline.spec.mjs:129:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
     Error: Expected: 1
     Received: 0
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  2) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  4) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  5) [chromium] › e2e/command-deadline.spec.mjs:192:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 1
+    [cause]: Error: PW_ASSERTION:8328bcd1f82a8f31e6f6954a0e14ba088469fab9abdc4b34c90da15d3dc902e8
+  2) [chromium] › e2e/command-deadline.spec.mjs:195:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
+    Error: Expected: 3
     Received: 0
-      - Expect "toHaveCount" with timeout 12000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  6) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order"
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  7) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
-    Error: Expected: "none,first,none"
-    Received: "none,first"
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  8) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 2
-    Received: 0
-      - Expect "toHaveCount" with timeout 20000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  9) [chromium] › e2e/command-deadline.spec.mjs:328:1 › a command that declares no retry fails at its one send's deadline 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 1
-    Received: 0
-      - Expect "toHaveCount" with timeout 6000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:52a01d888ac77ab58da84a34e47f7226b95c1cd27e10172d7b93bafb1ac079f1
-  9 failed
-  1 passed (1.1m)
-  run_suite: kept 10 of 10 entries of its output (1.1 MiB) in kept-traces/e14-command-deadline/20261117T093841Z-52013/run-1
+    [cause]: Error: PW_ASSERTION:8328bcd1f82a8f31e6f6954a0e14ba088469fab9abdc4b34c90da15d3dc902e8
+  2 failed
+  8 passed (21.5s)
+  run_suite: kept 3 of 3 entries of its output (5.7 KiB) in kept-traces/local/20261228T083734Z-14832/run-1
   run_suite: exit 1
 
-a send has no deadline [browser]: KILLED (9 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:126:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
-  2) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
-  4) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
-  5) [chromium] › e2e/command-deadline.spec.mjs:192:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
+a send has no deadline [browser]: KILLED (2 of 10 tests fail)
+  1) [chromium] › e2e/command-deadline.spec.mjs:195:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: 3
     Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
-  6) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
+  2) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: 3
     Received: 1
-    [cause]: Error: PW_ASSERTION:7b285c515f99dbaa10f10566a16501db8d0f450a6e9baf492b2db27830959b31
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
+  3) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
+  4) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
+  5) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
+  6) [chromium] › e2e/command-deadline.spec.mjs:129:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:8a6f131d727fbf207fb769a23c62090bb62384ef379b0cae1618b35568a7ea90
   6 failed
-  4 passed (40.7s)
-  run_suite: kept 7 of 7 entries of its output (993.9 KiB) in kept-traces/e14-command-deadline/20261117T093958Z-52946/run-1
+  4 passed (19.2s)
+  run_suite: kept 7 of 7 entries of its output (15.9 KiB) in kept-traces/local/20261228T083806Z-15551/run-1
   run_suite: exit 1
 
 a send given up is an outcome, not no answer [browser]: KILLED (6 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
+  1) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "order,none,none,none"
     Received: "order,order,order"
-    [cause]: Error: PW_ASSERTION:ff25d5b71da84b430577e38f0d48a7faed8da9dd2203fbc38f96c11261456ffa
-  2) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order,order,order"
-    [cause]: Error: PW_ASSERTION:ff25d5b71da84b430577e38f0d48a7faed8da9dd2203fbc38f96c11261456ffa
-  3) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
+    [cause]: Error: PW_ASSERTION:69e587ac837ae419cd93ffa0d6a64891ae09798f54528285ba438ac50e9ba3ef
+  2) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
     Error: Expected: "none,first,none"
     Received: "none,first"
-    [cause]: Error: PW_ASSERTION:ff25d5b71da84b430577e38f0d48a7faed8da9dd2203fbc38f96c11261456ffa
+    [cause]: Error: PW_ASSERTION:69e587ac837ae419cd93ffa0d6a64891ae09798f54528285ba438ac50e9ba3ef
+  3) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
+    Error: Expected: "order,none"
+    Received: "order,order,order"
+    [cause]: Error: PW_ASSERTION:69e587ac837ae419cd93ffa0d6a64891ae09798f54528285ba438ac50e9ba3ef
   3 failed
-  7 passed (39.8s)
-  run_suite: kept 4 of 4 entries of its output (501.7 KiB) in kept-traces/e14-command-deadline/20261117T094047Z-53762/run-1
+  7 passed (28.2s)
+  run_suite: kept 4 of 4 entries of its output (4.6 KiB) in kept-traces/local/20261228T083834Z-16284/run-1
   run_suite: exit 1
 
 a send held for the one before it is sent again as a retry [browser]: KILLED (3 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
+  1) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
     Error: Expected: "none,first,none"
     Received: "none,first"
-    [cause]: Error: PW_ASSERTION:2d61578effb1d3a5b304fdc33703f9abb4b2ba18ce7dbed9ca8d89e1b42a9cf5
+    [cause]: Error: PW_ASSERTION:f40a473b0c4b7a356d3b288ba8e37ccbca7380a80eaf0b04b3096a5416a62c31
   1 failed
-  9 passed (35.2s)
-  run_suite: kept 2 of 2 entries of its output (34.1 KiB) in kept-traces/e14-command-deadline/20261117T094135Z-54376/run-1
+  9 passed (23.3s)
+  run_suite: kept 2 of 2 entries of its output (554 B) in kept-traces/local/20261228T083914Z-17346/run-1
   run_suite: exit 1
 
 a send is held for the one before it only while that one is unanswered [browser]: KILLED (1 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
+  1) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "order,none,none,none"
     Received: "order,none,none"
-    [cause]: Error: PW_ASSERTION:59e2681a9147ed91508ea66d856a21dc8f905c680f5a9ed1e7789879c3bf1f2b
+    [cause]: Error: PW_ASSERTION:62497a34400b8238aca09965bbd599cff01e506e6dd189057f005fedcef00a1c
   1 failed
-  9 passed (33.0s)
-  run_suite: kept 2 of 2 entries of its output (234.6 KiB) in kept-traces/e14-command-deadline/20261117T094218Z-54854/run-1
+  9 passed (17.8s)
+  run_suite: kept 2 of 2 entries of its output (2.1 KiB) in kept-traces/local/20261228T083947Z-18228/run-1
   run_suite: exit 1
 
 a send held for the one before it counts as a retry [browser]: KILLED (1 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
+  1) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "order,none,none,none"
     Received: "order,order,order,order"
-    [cause]: Error: PW_ASSERTION:9ede0b0542a27f45dee17e093a0bc8995498227599194e05beeb882a9d1e7bae
-  2) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order,order,order,order,order,order,order,order,order,order,order,order,order,order,order,order,order"
-    [cause]: Error: PW_ASSERTION:9ede0b0542a27f45dee17e093a0bc8995498227599194e05beeb882a9d1e7bae
-  3) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
+    [cause]: Error: PW_ASSERTION:4c0a34497c265b6fc58be1ac13357d44e88946d89877c95a2b5f5c93c6acafb0
+  2) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
     Error: Expected: "none,first,none"
     Received: "none,first,first,first,first,first,first,first,first,first,first,first,first,first"
-    [cause]: Error: PW_ASSERTION:9ede0b0542a27f45dee17e093a0bc8995498227599194e05beeb882a9d1e7bae
+    [cause]: Error: PW_ASSERTION:4c0a34497c265b6fc58be1ac13357d44e88946d89877c95a2b5f5c93c6acafb0
+  3) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
+    Error: Expected: "order,none"
+    Received: "order,order,order,order,order,order,order,order,order,order,order,order,order,order,order,order"
+    [cause]: Error: PW_ASSERTION:4c0a34497c265b6fc58be1ac13357d44e88946d89877c95a2b5f5c93c6acafb0
   3 failed
-  7 passed (44.5s)
-  run_suite: kept 4 of 4 entries of its output (479.1 KiB) in kept-traces/e14-command-deadline/20261117T094259Z-55335/run-1
+  7 passed (26.9s)
+  run_suite: kept 4 of 4 entries of its output (4.4 KiB) in kept-traces/local/20261228T084016Z-18735/run-1
   run_suite: exit 1
 
 a send held for the one before it is sent again naming that one [browser]: KILLED (3 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
+  1) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: 3
     Received: 1
-    [cause]: Error: PW_ASSERTION:8d783492c1f44d99289fe796cf30ec2a546bb85e5ab5d14aeb611091d43404cd
+    [cause]: Error: PW_ASSERTION:f4fe394f50523bba30ba38188c311fa0fbcb2715768cfd92fd10b504f84ae7c1
   1 failed
-  9 passed (28.1s)
-  run_suite: kept 2 of 2 entries of its output (201.0 KiB) in kept-traces/e14-command-deadline/20261117T094352Z-55941/run-1
+  9 passed (17.3s)
+  run_suite: kept 2 of 2 entries of its output (1.3 KiB) in kept-traces/local/20261228T084052Z-19297/run-1
   run_suite: exit 1
 
 a send held for the one before it does not wait its turn [browser]: KILLED (1 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:103:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
+  1) [chromium] › e2e/command-deadline.spec.mjs:106:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "1500 10000"
     Received: "10000 10000"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  2) [chromium] › e2e/command-deadline.spec.mjs:126:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  2) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  3) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  4) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  5) [chromium] › e2e/command-deadline.spec.mjs:129:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
     Error: Expected: 1
     Received: 0
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  4) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  5) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  6) [chromium] › e2e/command-deadline.spec.mjs:192:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  6) [chromium] › e2e/command-deadline.spec.mjs:195:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 12000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  7) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  8) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
-    Error: Expected: "none,first,none"
-    Received: "none,first"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  9) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 2
-    Received: 0
-      - Expect "toHaveCount" with timeout 20000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
-  10) [chromium] › e2e/command-deadline.spec.mjs:328:1 › a command that declares no retry fails at its one send's deadline 
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  7) [chromium] › e2e/command-deadline.spec.mjs:332:1 › a command that declares no retry fails at its one send's deadline 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 6000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:442b375c3e2174ea5d7c784a06c48d0bd2f94ee8c0ae0f49c18cb04dbaa8a14f
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  8) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
+    Error: Expected: "order,none"
+    Received: "order"
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  9) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
+    Error: Expected: "none,first,none"
+    Received: "none,first"
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
+  10) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 2
+    Received: 0
+      - Expect "toHaveCount" with timeout 20000ms
+      - waiting for locator('[data-pw-handler-error]')
+           - unexpected value "0"
+    [cause]: Error: PW_ASSERTION:7d5d69106ce4bd62ef0694414967ec8da601cf17eec1755043fb171972007886
   10 failed
-  run_suite: kept 11 of 11 entries of its output (1.2 MiB) in kept-traces/e14-command-deadline/20261117T094428Z-56482/run-1
+  run_suite: kept 11 of 11 entries of its output (21.5 KiB) in kept-traces/local/20261228T084118Z-19779/run-1
   run_suite: exit 1
 
 `?deadline=` raises the deadline [browser]: KILLED (10 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:103:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
+  1) [chromium] › e2e/command-deadline.spec.mjs:106:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "10000 10000"
     Received: "500 500"
-    [cause]: Error: PW_ASSERTION:c9772a15818212d65650fb7806e78a3be9ddf96bc005024534c507536d84bbc8
+    [cause]: Error: PW_ASSERTION:2b4daf8fde32a24185efd020c717e690c5eaabe55372fcfde25812e77e7269a7
   1 failed
-  9 passed (29.4s)
-  run_suite: kept 2 of 2 entries of its output (87.5 KiB) in kept-traces/e14-command-deadline/20261117T094545Z-57401/run-1
+  9 passed (18.8s)
+  run_suite: kept 2 of 2 entries of its output (2.6 KiB) in kept-traces/local/20261228T084206Z-21441/run-1
   run_suite: exit 1
 
 `?deadline=` takes what is no time above zero [browser]: KILLED (1 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:103:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
+  1) [chromium] › e2e/command-deadline.spec.mjs:106:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "1500 10000"
     Received: "10000 10000"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  2) [chromium] › e2e/command-deadline.spec.mjs:126:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  2) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  3) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  4) [chromium] › e2e/command-deadline.spec.mjs:129:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
     Error: Expected: 1
     Received: 0
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  5) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
     Error: Expected: 2
     Received: 1
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  4) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  5) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  6) [chromium] › e2e/command-deadline.spec.mjs:192:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  6) [chromium] › e2e/command-deadline.spec.mjs:195:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 12000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  7) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  8) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
-    Error: Expected: "none,first,none"
-    Received: "none,first"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  9) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 2
-    Received: 0
-      - Expect "toHaveCount" with timeout 20000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
-  10) [chromium] › e2e/command-deadline.spec.mjs:328:1 › a command that declares no retry fails at its one send's deadline 
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  7) [chromium] › e2e/command-deadline.spec.mjs:332:1 › a command that declares no retry fails at its one send's deadline 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 6000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:445c514c3015fe35636664b56188ab5cb586318f4e1327f5dc7f76f46be9cc60
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  8) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
+    Error: Expected: "order,none"
+    Received: "order"
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  9) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
+    Error: Expected: "none,first,none"
+    Received: "none,first"
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
+  10) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 2
+    Received: 0
+      - Expect "toHaveCount" with timeout 20000ms
+      - waiting for locator('[data-pw-handler-error]')
+           - unexpected value "0"
+    [cause]: Error: PW_ASSERTION:7addf2840f53a6f95a28b4f28a310794023082611ca4cbf90b747176a1369727
   10 failed
-  run_suite: kept 11 of 11 entries of its output (1.2 MiB) in kept-traces/e14-command-deadline/20261117T094622Z-57918/run-1
+  run_suite: kept 11 of 11 entries of its output (21.6 KiB) in kept-traces/local/20261228T084233Z-22222/run-1
   run_suite: exit 1
 
 `?deadline=` is not read [browser]: KILLED (10 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:103:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
+  1) [chromium] › e2e/command-deadline.spec.mjs:106:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "500 500"
     Received: "1 1"
-    [cause]: Error: PW_ASSERTION:419bc8035145955a88f3c886f6251c99d0e1b603f50dfc1376423389d96f50bd
+    [cause]: Error: PW_ASSERTION:f0eac6d5bb110054a88b9e881a0e859e812eec049ab199b938e8bccbe85933cf
   1 failed
-  9 passed (31.1s)
-  run_suite: kept 2 of 2 entries of its output (359.7 KiB) in kept-traces/e14-command-deadline/20261117T094738Z-58834/run-1
+  9 passed (19.9s)
+  run_suite: kept 2 of 2 entries of its output (2.6 KiB) in kept-traces/local/20261228T084322Z-23744/run-1
   run_suite: exit 1
 
 `?deadline=` and `?load-deadline=` take a time below half a second [browser]: KILLED (1 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:103:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
+  1) [chromium] › e2e/command-deadline.spec.mjs:106:1 › `?deadline=` and `?load-deadline=` each lower their own, never raise it, and never below half a second 
     Error: expect(received).toBe(expected) // Object.is equality
     Expected: "1500 10000"
     Received: "10000 10000"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  2) [chromium] › e2e/command-deadline.spec.mjs:126:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  2) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  3) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  4) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+    Error: Expected: 2
+    Received: 1
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  5) [chromium] › e2e/command-deadline.spec.mjs:129:1 › a send no answer comes for is given up at its deadline and sent again, its line shown meanwhile 
     Error: Expected: 1
     Received: 0
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  4) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  5) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
-    Error: Expected: 2
-    Received: 1
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  6) [chromium] › e2e/command-deadline.spec.mjs:192:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  6) [chromium] › e2e/command-deadline.spec.mjs:195:1 › a press none of whose sends is answered fails at its last send's deadline, its line taken away 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 12000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  7) [chromium] › e2e/command-deadline.spec.mjs:235:1 › a press made after one never answered runs once that one is given up 
-    Error: Expected: "order,none"
-    Received: "order"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  8) [chromium] › e2e/command-deadline.spec.mjs:296:1 › a press made after one that declares no retry runs, though the host held it for that one 
-    Error: Expected: "none,first,none"
-    Received: "none,first"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  9) [chromium] › e2e/command-deadline.spec.mjs:271:1 › a send held for the one before it is no retry of its own 
-    Error: expect(locator).toHaveCount(expected) failed
-    Expected: 2
-    Received: 0
-      - Expect "toHaveCount" with timeout 20000ms
-      - waiting for locator('[data-pw-handler-error]')
-           - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
-  10) [chromium] › e2e/command-deadline.spec.mjs:328:1 › a command that declares no retry fails at its one send's deadline 
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  7) [chromium] › e2e/command-deadline.spec.mjs:332:1 › a command that declares no retry fails at its one send's deadline 
     Error: expect(locator).toHaveCount(expected) failed
     Expected: 1
     Received: 0
       - Expect "toHaveCount" with timeout 6000ms
       - waiting for locator('[data-pw-handler-error]')
            - unexpected value "0"
-    [cause]: Error: PW_ASSERTION:18f5b5ef53954d173f78c54ed08d697718ff5a13a5b07db2d8c4dcd0bd762cbd
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  8) [chromium] › e2e/command-deadline.spec.mjs:300:1 › a press made after one that declares no retry runs, though the host held it for that one 
+    Error: Expected: "none,first,none"
+    Received: "none,first"
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  9) [chromium] › e2e/command-deadline.spec.mjs:239:1 › a press made after one never answered runs once that one is given up 
+    Error: Expected: "order,none"
+    Received: "order"
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
+  10) [chromium] › e2e/command-deadline.spec.mjs:275:1 › a send held for the one before it is no retry of its own 
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 2
+    Received: 0
+      - Expect "toHaveCount" with timeout 20000ms
+      - waiting for locator('[data-pw-handler-error]')
+           - unexpected value "0"
+    [cause]: Error: PW_ASSERTION:fc7f45f57d3e9eeef8582b1a63a366c2a3b1ce1dc55ec222b3a34c9b8fe74766
   10 failed
-  run_suite: kept 11 of 11 entries of its output (1.2 MiB) in kept-traces/e14-command-deadline/20261117T094817Z-59374/run-1
+  run_suite: kept 11 of 11 entries of its output (21.5 KiB) in kept-traces/local/20261228T084353Z-24575/run-1
   run_suite: exit 1
 
 a send's deadline is read from `?load-deadline=` [browser]: KILLED (10 of 10 tests fail)
-  1) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
+  1) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
     Error: Expected: 2
     Received: 1
-    [cause]: Error: PW_ASSERTION:9bd9dcc0e555380d2f322f9e461983cd277aeb76db7906484d82de7b728ef634
-  2) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
+    [cause]: Error: PW_ASSERTION:bb66d64a57948756f1ff41a72a2701ea87f0e2d297a62f56c902a2d45a81e016
+  2) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held after it committed is sent again at its deadline, and is one line 
     Error: Expected: 2
     Received: 1
-    [cause]: Error: PW_ASSERTION:9bd9dcc0e555380d2f322f9e461983cd277aeb76db7906484d82de7b728ef634
-  3) [chromium] › e2e/command-deadline.spec.mjs:168:3 › a command whose connection is held partway through its answer's body is sent again at its deadline, and is one line 
+    [cause]: Error: PW_ASSERTION:bb66d64a57948756f1ff41a72a2701ea87f0e2d297a62f56c902a2d45a81e016
+  3) [chromium] › e2e/command-deadline.spec.mjs:171:3 › a command whose connection is held before it runs is sent again at its deadline, and is one line 
     Error: Expected: 2
     Received: 1
-    [cause]: Error: PW_ASSERTION:9bd9dcc0e555380d2f322f9e461983cd277aeb76db7906484d82de7b728ef634
+    [cause]: Error: PW_ASSERTION:bb66d64a57948756f1ff41a72a2701ea87f0e2d297a62f56c902a2d45a81e016
   3 failed
-  7 passed (39.5s)
-  run_suite: kept 4 of 4 entries of its output (397.2 KiB) in kept-traces/e14-command-deadline/20261117T094937Z-60557/run-1
+  7 passed (21.7s)
+  run_suite: kept 4 of 4 entries of its output (8.9 KiB) in kept-traces/local/20261228T084454Z-26865/run-1
   run_suite: exit 1
 
 `/bench/hold` arms nothing [browser]: KILLED (3 of 10 tests fail)
@@ -399,7 +358,7 @@ failures:
 
 ---- tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up stdout ----
 
-thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (61401) panicked at spikes/own-renderer/server/src/main.rs:17974:9:
+thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (27046658) panicked at spikes/own-renderer/server/src/main.rs:19447:9:
 assertion `left == right` failed: no answer
   left: "HTTP/1.1 202 \r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: 109\r\nx-content-type-options: nosniff\r\ncache-control: private, no-store\r\nconnection: keep-alive\r\nkeep-alive: timeout=75\r\n\r\n{\"basis\":[{\"entry\":\"28e1ce0a44fe600de647174348ceb48f\",\"version\":1}],\"committed\":true,\"result\":{\"$case\":\"ok\"}}"
  right: ""
@@ -409,7 +368,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 1.92s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1467 filtered out; finished in 1.01s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -422,7 +381,7 @@ failures:
 
 ---- tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up stdout ----
 
-thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (61689) panicked at spikes/own-renderer/server/src/main.rs:17986:9:
+thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (27049998) panicked at spikes/own-renderer/server/src/main.rs:19459:9:
 assertion `left == right` failed: no answer
   left: "HTTP/1.1 202 \r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: 109\r\nx-content-type-options: nosniff\r\ncache-control: private, no-store\r\nconnection: keep-alive\r\nkeep-alive: timeout=75\r\n\r\n{\"basis\":[{\"entry\":\"28e1ce0a44fe600de647174348ceb48f\",\"version\":2}],\"committed\":true,\"result\":{\"$case\":\"ok\"}}"
  right: ""
@@ -432,7 +391,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 2.91s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1467 filtered out; finished in 2.28s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -445,7 +404,7 @@ failures:
 
 ---- tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up stdout ----
 
-thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (61978) panicked at spikes/own-renderer/server/src/main.rs:18018:9:
+thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (27053543) panicked at spikes/own-renderer/server/src/main.rs:19491:9:
 109 of 109 bytes: {"basis":[{"entry":"28e1ce0a44fe600de647174348ceb48f","version":3}],"committed":true,"result":{"$case":"ok"}}
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -453,7 +412,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 4.93s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1467 filtered out; finished in 3.84s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -466,7 +425,7 @@ failures:
 
 ---- tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up stdout ----
 
-thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (62268) panicked at spikes/own-renderer/server/src/main.rs:17987:9:
+thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (27057430) panicked at spikes/own-renderer/server/src/main.rs:19460:9:
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -474,7 +433,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 32.95s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1467 filtered out; finished in 31.88s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 
@@ -487,7 +446,7 @@ failures:
 
 ---- tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up stdout ----
 
-thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (62562) panicked at spikes/own-renderer/server/src/main.rs:17984:9:
+thread 'tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up' (27064872) panicked at spikes/own-renderer/server/src/main.rs:19457:9:
 the hold ends with its connection
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -495,7 +454,7 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::a_held_command_connection_is_answered_by_nothing_until_it_is_given_up
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1237 filtered out; finished in 31.88s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1467 filtered out; finished in 30.87s
 
 error: test failed, to rerun pass `-p pw-dev-server --bin pw-dev-server`
 

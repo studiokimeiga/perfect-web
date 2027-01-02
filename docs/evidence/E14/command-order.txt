@@ -1,58 +1,110 @@
 ADR-0305 - a page's commands run in the order it sent them
 
 produced by: just e14-command-order
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 9d97a2de04da65c48c43d3384143a1f7b8e363a7
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0
 
 == a command runs once the one its page sent before it has (server/src/order.rs, the command route)
 
-test order::tests::a_command_that_vanished_is_waited_for_again ... ok
-test order::tests::a_command_whose_named_one_was_answered_early_is_answered_early ... ok
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test order::tests::a_command_whose_named_one_was_answered_runs ... ok
+test order::tests::a_command_whose_named_one_was_answered_early_is_answered_early ... ok
+test order::tests::a_fate_that_is_waited_for_is_kept_past_the_bound ... ok
+test order::tests::a_command_that_names_itself_is_answered_early ... ok
+test order::tests::a_command_that_vanished_is_waited_for_again ... ok
+test order::tests::as_many_commands_of_all_are_under_way_as_may_be ... ok
+test order::tests::as_many_commands_of_a_session_are_under_way_as_may_be ... ok
 test order::tests::a_command_waits_for_the_one_it_names_to_arrive_and_run ... ok
-test order::tests::a_command_whose_named_one_never_comes_is_answered_early_after_the_wait ... ok
-test order::tests::a_session_forgotten_takes_its_fates ... ok
-test order::tests::a_command_still_here_is_kept_past_the_bound ... ok
+test order::tests::as_many_commands_of_all_wait_as_may ... ok
+test order::tests::a_line_of_commands_runs_in_its_order ... ok
+test order::tests::commands_that_wait_for_each_other_are_answered_early ... ok
 test order::tests::another_sessions_command_of_the_same_name_is_not_the_one_named ... ok
+test order::tests::a_session_forgotten_takes_its_fates ... ok
+test order::tests::a_command_whose_named_one_never_comes_is_answered_early_after_the_wait ... ok
+test order::tests::a_command_still_here_is_kept_past_the_bound ... ok
+test order::tests::a_command_does_not_wait_for_ever_for_one_that_runs ... ok
+test tests::sent_again::a_press_sent_again_runs_once ... ok
+test tests::sent_again::a_press_sent_again_runs_once_on_postgresql ... ok
+test tests::under_way::a_session_has_so_many_commands_under_way ... ok
 test tests::a_session_forgotten_takes_its_commands_order ... ok
 test tests::a_pages_command_whose_first_never_comes_is_answered_early_and_runs_nothing ... ok
-test tests::a_pages_command_here_before_the_one_it_follows_runs_after_it ... ok
+test tests::session_commands::logout_after_commit_refuses_private_delivery_without_claiming_rollback ... ok
 test tests::a_pages_command_after_one_closed_unrun_waits_for_it_sent_again ... ok
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 1226 filtered out; finished in 10.49s
+test tests::a_pages_command_here_before_the_one_it_follows_runs_after_it ... ok
+test tests::under_way::a_host_has_so_many_commands_under_way_and_serves_its_pages ... ok
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 1479 filtered out; finished in 6.19s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
 
 == in three engines (e2e/command-order.spec.mjs; optimistic.spec, navigate.spec)
 
-  12 passed (35.3s)
+  48 passed (39.6s)
   2 skipped
-  43 passed (50.2s)
+  43 passed (31.0s)
 
 == mutation controls (scripts/command_order_mutations.py)
 
-baseline (server): 12 passed, 0 failed
-baseline (browser): 4 passed, 0 failed
-a command is run without waiting for the one it names [server]: KILLED (3 of 12 tests fail)
-one whose named one never came runs, past the wait [server]: KILLED (6 of 12 tests fail)
-one whose named one was answered early runs [server]: KILLED (2 of 12 tests fail)
-one whose named one is still running runs [server]: KILLED (2 of 12 tests fail)
-the wait for the named one is not waited [server]: KILLED (5 of 12 tests fail)
-the wait for the named one has no end [server]: KILLED (1 of 12 tests fail)
-a command answered early is taken for one that ran [server]: KILLED (1 of 12 tests fail)
-a command closed unrun is taken for one that ran [server]: KILLED (1 of 12 tests fail)
-another session's command is taken for the one named [server]: KILLED (1 of 12 tests fail)
-a command in flight is let go past the bound [server]: KILLED (1 of 12 tests fail)
-a session forgotten keeps its commands' fates [server]: KILLED (2 of 12 tests fail)
-a session forgotten for idleness keeps its commands' order [server]: KILLED (1 of 12 tests fail)
-an early answer is answered as a commit's [browser]: KILLED (2 of 4 tests fail)
-a command names none before it [browser]: KILLED (4 of 4 tests fail)
-a command names the first unanswered, not the latest [browser]: KILLED (1 of 4 tests fail)
-an early answer is taken for a failure [browser]: KILLED (2 of 4 tests fail)
-an early answer is sent again at once [browser]: KILLED (1 of 4 tests fail)
-an early answer is sent again naming the one before it [browser]: KILLED (2 of 4 tests fail)
-a command is kept unanswered after its answer [browser]: KILLED (1 of 4 tests fail)
-an answer settles nothing that waits for it [browser]: KILLED (2 of 4 tests fail)
-20 of 20 mutants killed
+baseline (server): 25 passed, 0 failed
+baseline (process): 3 passed, 0 failed
+baseline (browser): 16 passed, 0 failed
+a command is run without waiting for the one it names [server]: KILLED (3 of 25 tests fail)
+one whose named one never came runs, past the wait [server]: KILLED (7 of 25 tests fail)
+one whose named one was answered early runs [server]: KILLED (3 of 25 tests fail)
+one whose named one is still running runs [server]: KILLED (5 of 25 tests fail)
+the wait for the named one is not waited [server]: KILLED (8 of 25 tests fail)
+the wait for the named one has no end [server]: KILLED (1 of 25 tests fail)
+a command answered early is taken for one that ran [server]: KILLED (1 of 25 tests fail)
+a command closed unrun is taken for one that ran [server]: KILLED (1 of 25 tests fail)
+another session's command is taken for the one named [server]: KILLED (1 of 25 tests fail)
+a command in flight is let go past the bound [server]: KILLED (1 of 25 tests fail)
+one that others wait for is let go before they hear of it [server]: KILLED (1 of 25 tests fail)
+a command waits for itself [server]: KILLED (1 of 25 tests fail)
+commands wait for each other [server]: KILLED (1 of 25 tests fail)
+only two that wait for each other are found [server]: KILLED (1 of 25 tests fail)
+any command that waits for one that waits is taken for a ring [server]: KILLED (1 of 25 tests fail)
+one that runs is waited for with no end [server]: KILLED (1 of 25 tests fail)
+one that runs is waited for no longer than one that is not here [server]: KILLED (1 of 25 tests fail)
+any number of a session's commands are under way [server]: KILLED (2 of 25 tests fail)
+any number of the host's commands wait [server]: KILLED (1 of 25 tests fail)
+a place is not given back in its session [server]: KILLED (2 of 25 tests fail)
+a place is not given back in the host [server]: KILLED (1 of 25 tests fail)
+any number of the host's commands are under way [server]: KILLED (2 of 25 tests fail)
+a command answered is still under way in its session [server]: KILLED (2 of 25 tests fail)
+a command answered is still under way in the host [server]: KILLED (4 of 25 tests fail)
+a small host runs no command [server]: KILLED (1 of 25 tests fail)
+every command under way may wait [server]: KILLED (1 of 25 tests fail)
+a command under way is not counted [server]: KILLED (2 of 25 tests fail)
+one past those under way is not told that it ran nothing [server]: KILLED (2 of 25 tests fail)
+a press of a command that declares nothing runs each time it is sent [server]: KILLED (2 of 25 tests fail)
+a GET's body is waited for [process]: KILLED (1 of 3 tests fail)
+a deployment's order does not know its connections [process]: KILLED (1 of 3 tests fail)
+one past those that may wait is run [process]: KILLED (1 of 3 tests fail)
+one is not known by its own name [process]: KILLED (1 of 3 tests fail)
+a session forgotten keeps its commands' fates [server]: KILLED (2 of 25 tests fail)
+a session forgotten for idleness keeps its commands' order [server]: KILLED (1 of 25 tests fail)
+an early answer is answered as a commit's [browser]: KILLED (2 of 16 tests fail)
+a command names none before it [browser]: KILLED (4 of 16 tests fail)
+a command names the first unanswered, not the latest [browser]: KILLED (1 of 16 tests fail)
+an early answer is taken for a failure [browser]: KILLED (4 of 16 tests fail)
+an early answer is sent again at once [browser]: KILLED (1 of 16 tests fail)
+an early answer is sent again naming the one before it [browser]: KILLED (2 of 16 tests fail)
+one the host is too busy for is sent again without end [browser]: KILLED (2 of 16 tests fail)
+one the host is too busy for is told as failed at once [browser]: KILLED (2 of 16 tests fail)
+one that may have run before the host was too busy is told as never sent [browser]: KILLED (1 of 16 tests fail)
+one that may have run before the host refused it is told that it failed [browser]: KILLED (1 of 16 tests fail)
+one that may have run before the host kept nothing of it is told that it failed [browser]: KILLED (1 of 16 tests fail)
+one answered an error once its first sending was lost is told as one that may have run [browser]: KILLED (1 of 16 tests fail)
+one the host kept nothing of at its one sending is told as one that may have run [browser]: KILLED (1 of 16 tests fail)
+one whose only send had no answer is told as never sent [browser]: KILLED (3 of 16 tests fail)
+the network is asked after a send has failed, and not as it begins [browser]: KILLED (1 of 16 tests fail)
+one sent with no network is told as one that may have run [browser]: KILLED (2 of 16 tests fail)
+one whose outcome the host does not know is told that it failed [browser]: KILLED (1 of 16 tests fail)
+one that ran as its session changed is told to reload alone [server]: KILLED (1 of 25 tests fail)
+one that surely did not run is told as one that may have [browser]: KILLED (3 of 16 tests fail)
+one the host is too busy for is sent again without a pause [browser]: KILLED (1 of 16 tests fail)
+a command is kept unanswered after its answer [browser]: KILLED (1 of 16 tests fail)
+an answer settles nothing that waits for it [browser]: KILLED (2 of 16 tests fail)
+57 of 57 mutants killed
 memory bound: no process was stopped

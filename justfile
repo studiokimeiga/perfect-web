@@ -3347,8 +3347,10 @@ e14-interactions:
        echo "postgres: $(psql "$url" -Atc 'SHOW server_version' 2>/dev/null || echo 'unknown (psql is not on PATH)')"; echo; \
        echo "== the materializer's record (runtime/pw-materialize)"; echo; \
        cargo test --locked -p pw-materialize 2>&1 | grep -E '^test result|panicked at'; \
-       echo; echo "== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs)"; echo; \
-       cargo test --locked -p pw-dev-server -- interactions_kept_are_bounded_per_session an_interactions_record_answers_it_for_a_day on_postgres_an_interactions_answer_outlives_its_host on_postgres_a_second_hosts_commit_answers_what_the_first_committed on_postgres_an_interactions_record_answers_a_day on_postgres_a_retried_interaction_runs_its_command_once on_postgres_a_posts_interaction_outlives_its_host 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== the host's records, in memory, and on PostgreSQL (store_pg.rs, feed_pg.rs, tables_pg.rs)"; echo; \
+       cargo test --locked -p pw-dev-server -- interactions_kept_are_bounded_per_session an_interactions_record_answers_it_for_a_day on_postgres_an_interactions_answer_outlives_its_host on_postgres_a_second_hosts_commit_answers_what_the_first_committed on_postgres_an_interactions_record_answers_a_day on_postgres_a_retried_interaction_runs_its_command_once on_postgres_a_posts_interaction_outlives_its_host records_kept:: records::tests:: 2>&1 | grep -E '^(test |test result)|panicked at'; \
+       echo; echo "== what a pass over 100,000 records reads (runtime/pw-table-postgres/src/platform.rs)"; echo; \
+       cargo test --locked -p pw-table-postgres --lib -- a_pass_over_many_records_reads_few --nocapture 2>&1 | grep -vE '^ +(Compiling|Finished|Running)|^$|^running'; \
        echo; echo "== mutation controls (scripts/interactions_mutations.py)"; echo; \
        CARGO_INCREMENTAL=0 python3 scripts/interactions_mutations.py; \
      } > docs/evidence/E14/interactions.txt; \
@@ -5642,7 +5644,7 @@ e14-command-order:
        echo "rust: $(rustc --version)"; echo "node: $(node --version)"; \
        echo "playwright: $(cd spikes/own-renderer && pnpm exec playwright --version)"; echo; \
        echo "== a command runs once the one its page sent before it has (server/src/order.rs, the command route)"; echo; \
-       cargo test --locked -p pw-dev-server -- order:: a_pages_command a_session_forgotten_takes_its_commands_order 2>&1 \
+       cargo test --locked -p pw-dev-server -- order:: a_pages_command a_session_forgotten_takes_its_commands_order tests::under_way:: tests::sent_again:: logout_after_commit_refuses_private_delivery 2>&1 \
          | grep -E '^(test |test result)|panicked at'; \
        echo; echo "== in three engines (e2e/command-order.spec.mjs; optimistic.spec, navigate.spec)"; echo; \
        bash scripts/run_suite.sh -- pnpm exec playwright test e2e/command-order.spec.mjs --reporter=line; \

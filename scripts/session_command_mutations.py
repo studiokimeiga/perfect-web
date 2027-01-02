@@ -159,8 +159,11 @@ CONTROLS.extend([
         (MAIN, '                .filter(|((s, actor, ..), _)| s == session && *actor == reader)\n',
          '                .filter(|((s, actor, ..), _)| s == session && (true || *actor == reader))\n')]),
     ("host-unknown-rollback", "postgres", "an unknown COMMIT acknowledgement becomes a cacheable rollback answer", [
-        (MAIN, '                Ok(CommandOutcome::Uncertain(why)) => return Err(why),\n',
-         '''                Ok(CommandOutcome::Uncertain(why)) => Answered {
+        (MAIN, '''                Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => {
+                    return Err(why);
+                }
+''',
+         '''                Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => Answered {
                     committed: false,
                     result: None,
                     why: Some(why),

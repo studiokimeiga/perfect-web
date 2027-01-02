@@ -12,6 +12,11 @@ owner's: nothing in this repository reaches a machine by itself.
    - SSL/TLS: "Full (strict)", "Always Use HTTPS", and "Authenticated Origin
      Pulls" on;
    - an origin certificate for the name;
+   - a certificate of your own for "Authenticated Origin Pulls", made for the zone
+     and given to Cloudflare (its API: `origin_tls_client_auth`), in place of the
+     one that all of its customers share;
+   - "Remove visitor IP headers" off, as it is at first: the proxy's limits are for
+     each address that `CF-Connecting-IP` names;
    - whatever rewrites a page off: Rocket Loader, Email Address Obfuscation, and
      the script that Web Analytics adds;
    - while it is a preview, a rule that adds `X-Robots-Tag: noindex`.
@@ -29,10 +34,13 @@ owner's: nothing in this repository reaches a machine by itself.
    by `PW_TABLES_FIRST_ROWS` in `settings.env`: they go in at the first start that names
    one, and the setting is then taken out (ADR-0456).
 5. **The certificates**, in `/etc/pleris/tls`: the origin certificate as
-   `site.pem` and its key as `site.key`, and Cloudflare's "Authenticated Origin
-   Pull" certificate as `front.pem`. Then `nginx -t && systemctl restart nginx`.
-   That last one is the same for all of Cloudflare's customers. One of your own,
-   made for the zone and given to Cloudflare, says that it is your zone that asks.
+   `site.pem` and its key as `site.key`, and as `front.pem` the certificate that
+   signs what your zone shows ("Authenticated Origin Pulls", step 2). Then
+   `nginx -t && systemctl restart nginx`. **The zone's own is required, not a
+   choice** (ADR-0460): the proxy limits each reader by an address that it takes
+   Cloudflare's word for, and with the certificate that Cloudflare shares among its
+   customers, another customer's zone can ask this machine too, by that zone's rules
+   and not by yours.
 6. **kiokun.com's data**, in `/srv/kiokun`: `output_dictionary/`,
    `output_search_index.csv` beside it, and from its app
    `src/lib/japanese-labels.json`, `src/lib/generated/search-aliases.json` and
@@ -102,6 +110,7 @@ once. A command that the program does not have is answered with those it has.
 | One put back | `systemctl stop pleris`, `pleris-backup --restore FILE`, `systemctl start pleris` |
 | Why no one can sign in | `journalctl -u pleris \| grep sign-in` |
 | What the proxy got no answer to | `/var/log/nginx/pleris.log`, `systemctl status nginx` |
+| Readers are answered 429 | they share an address, and are past what `nginx.conf` allows one: its limits, each with what it is for, are at the top and in its `location`s |
 | The machine went off during a switch | whether it serves; where not, `pleris-switch COMMIT`, of the last in `/opt/pleris/served` |
 
 The copies are in `/var/backups/pleris`, on the same machine. Keep some elsewhere.

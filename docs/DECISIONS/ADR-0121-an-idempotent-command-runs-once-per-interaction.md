@@ -73,3 +73,10 @@ payload. It also kept every key for the life of the process.
   request without an interaction is refused with 400.
 - `docs/evidence/E8/component-contracts.{json,txt}`: both store commands
   record `idempotent_by: InteractionId`, and only their ABI hashes move.
+
+## Amended by ADR-0460 (2026-12-27)
+
+What has an interaction runs once, whether or not its command declares
+`idempotent_by`: a page may send any command again (ADR-0381). The last of "Not
+claimed" holds only for a request that carries no interaction, which no page
+sends.

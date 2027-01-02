@@ -53,6 +53,22 @@ e14-host-stays-up:
      } > docs/evidence/E14/host-stays-up.txt
     @grep -E "^test result|mutants killed|panicked at" docs/evidence/E14/host-stays-up.txt
 
+# What a host keeps for its readers has an end (ADR-0460): of its sessions'
+# commands, its documents and its uploads; a trace's events; what one reader may
+# ask of the proxy; and the mutation controls of both.
+e14-kept-bounded:
+    @mkdir -p docs/evidence/E14
+    @{ echo "ADR-0460 - what a host keeps for its readers has an end"; echo; \
+       echo "produced by: just e14-kept-bounded"; \
+       echo "commit: $(git rev-parse HEAD)$(git diff --quiet HEAD -- . ':(exclude)docs/evidence' ':(exclude)spikes/own-renderer/store-ir.json' || echo ' + uncommitted changes')"; \
+       echo "rust: $(rustc --version)"; echo; \
+       echo "== what the host keeps, and the mutation controls (scripts/kept_bounded_mutations.py)"; echo; \
+       CARGO_INCREMENTAL=0 python3 scripts/kept_bounded_mutations.py; \
+       echo; echo "== what one reader may ask of the proxy (scripts/machine_limits_mutations.py)"; echo; \
+       python3 scripts/machine_limits_mutations.py; \
+     } > docs/evidence/E14/kept-bounded.txt
+    @grep -E "^test result|mutants killed|panicked at|SURVIVED" docs/evidence/E14/kept-bounded.txt
+
 # A machine set up, and released to (ADR-0447), but for the machine itself, which
 # `.github/workflows/machine.yml` tries on one of GitHub's: its scripts, with
 # the machine's programs played; what the host does for it; and the mutation

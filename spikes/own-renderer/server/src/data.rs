@@ -270,6 +270,25 @@ pub(crate) trait DataLayer: Send + Sync {
         Ok(None)
     }
 
+    /// **At most `most` of the records from before `before_ms`, forgotten**
+    /// (ADR-0460): how many. A layer whose commits forget them all, or that
+    /// keeps none, has none left to forget here.
+    fn forget_interactions(&self, _before_ms: u64, _most: usize) -> Result<u64, String> {
+        Ok(0)
+    }
+
+    /// **At most `most` of its records looked through, those after the key
+    /// `after`**, in the order of their keys: how many, and the last one's key.
+    /// Of those that hold what was sent as text, which hosts of before ADR-0460
+    /// wrote, each is given its digest ([`crate::records::sent_digest`]).
+    fn look_through_interactions(
+        &self,
+        _after: &str,
+        _most: usize,
+    ) -> Result<(u64, String), String> {
+        Ok((0, String::new()))
+    }
+
     /// **The runs its commands schedule, where it keeps them** (the
     /// scheduled-commands track): written in its own transactions with the
     /// commands' writes ([`Staged::commit`]), by a layer whose writes outlive
@@ -417,6 +436,20 @@ impl DataLayer for NoData {
         match &self.0 {
             Some(kept) => kept.recalled(key, since_ms),
             None => Ok(None),
+        }
+    }
+
+    fn forget_interactions(&self, before_ms: u64, most: usize) -> Result<u64, String> {
+        match &self.0 {
+            Some(kept) => kept.forget_interactions(before_ms, most),
+            None => Ok(0),
+        }
+    }
+
+    fn look_through_interactions(&self, after: &str, most: usize) -> Result<(u64, String), String> {
+        match &self.0 {
+            Some(kept) => kept.look_through_interactions(after, most),
+            None => Ok((0, String::new())),
         }
     }
 
@@ -592,8 +625,8 @@ pub(crate) trait Staged {
     /// against another** (a serialization failure or a deadlock, SQLSTATE
     /// 40001 or 40P01; NEXT after L3, item 3): a statement of it or its
     /// commit met it, its transaction kept nothing, and run again from its
-    /// beginning it may commit. The host runs such a command again: one a
-    /// reader pressed, where it is `idempotent_by` its interaction
+    /// beginning it may commit. The host runs such a command again: each a
+    /// reader pressed, under its interaction, whatever it declares
     /// (`Server::command_serialized`), and an identity's lifecycle
     /// (`Server::identity_answer`). The browser never does: a command that
     /// did not commit is an answer, and an answer is not sent again. Only a

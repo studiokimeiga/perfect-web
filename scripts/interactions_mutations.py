@@ -10,7 +10,13 @@ Each mutant undoes one piece:
   its key answered as refused, not as the first;
 - the layers: on PostgreSQL, the store's record or the feed's not written
   in the command's transaction; older ones not forgotten there; and one
-  older than a day recalled.
+  older than a day recalled;
+- the records themselves (ADR-0460): what was sent kept as text, or as a digest
+  not bound to its record; one that holds the text refused, or not rid of it, or
+  given another digest by the database; the old ones forgotten by commits alone,
+  too early, or one part and no more; all of them read each minute, from the first each
+  time, or never again, or the whole table for a part; and how many there are told each time, or
+  not kept for the operator.
 
 The tests then fail: the host's in memory, and the store's and the feed's
 on PostgreSQL.
@@ -34,6 +40,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "spikes/own-renderer/server/src/main.rs"
 STORE_PG = ROOT / "spikes/own-renderer/server/src/store_pg.rs"
 FEED_PG = ROOT / "spikes/own-renderer/server/src/feed_pg.rs"
+RECORDS = ROOT / "spikes/own-renderer/server/src/records.rs"
+TABLES_PG = ROOT / "runtime/pw-table-postgres/src/platform.rs"
 
 # (what is undone, file, anchor, replacement)
 MUTANTS = [
@@ -64,8 +72,8 @@ MUTANTS = [
     (
         "a record answers past its day",
         SERVER,
-        "            .saturating_sub(INTERACTIONS_KEPT_MS);\n        if self.data.keeps_interactions() {\n",
-        "            .saturating_sub(u64::MAX);\n        if self.data.keeps_interactions() {\n",
+        "            .saturating_sub(records::KEPT_MS);\n        let kept = if self.data.keeps_interactions() {\n",
+        "            .saturating_sub(u64::MAX);\n        let kept = if self.data.keeps_interactions() {\n",
     ),
     ("a commit that met another host's record is answered as refused", SERVER, '                                Some((first, answer)) if first == sent => {\n                                    let decoded = if actor.is_some() {\n                                        Answered::from_browser_receipt(&answer)\n                                    } else {\n                                        Answered::from_kept(&answer)\n                                    };\n                                    let outcome = match decoded {\n                                        Ok(answer) => CommandOutcome::Answered(answer),\n                                        Err(why) => CommandOutcome::Uncertain(why),\n                                    };\n                                    return Ok((outcome, Vec::new()));\n                                }\n', ''),
     (
@@ -92,6 +100,96 @@ MUTANTS = [
         "        \"SELECT sent, answer FROM interactions WHERE key = $1 AND at_ms >= $2\",\n",
         "        \"SELECT sent, answer FROM interactions WHERE key = $1 AND (at_ms >= $2 OR true)\",\n",
     ),
+    (
+        "a record keeps the text that was sent",
+        RECORDS,
+        "    DIGESTED.to_string() + &identity::session_field(identity::SENT_DOMAIN, &bound)\n",
+        "    let _ = bound;\n    sent.to_string()\n",
+    ),
+    (
+        "a record's digest is of what was sent alone",
+        RECORDS,
+        "    let bound = format!(\"{key}\\u{1f}{sent}\");\n",
+        "    let _ = key;\n    let bound = sent.to_string();\n",
+    ),
+    (
+        "a record that holds the text refuses its press",
+        SERVER,
+        "        Ok(kept.map(|(sent, answer)| (records::as_digest(key, sent), answer)))\n",
+        "        Ok(kept)\n",
+    ),
+    (
+        "a record that holds the text keeps it",
+        TABLES_PG,
+        "ARRAY(SELECT place FROM part WHERE is_text)",
+        "ARRAY(SELECT place FROM part WHERE false)",
+    ),
+    (
+        "a lap over the records begins again with each pass",
+        RECORDS,
+        "            self.records.lock().expect(\"records\").lap = Some(lap.clone());\n",
+        "",
+    ),
+    (
+        "all the records are read each minute",
+        RECORDS,
+        "now >= records.lap_due",
+        "true",
+    ),
+    (
+        "all the records are read once, and never again",
+        RECORDS,
+        "now.saturating_add(LAP_EVERY_MS)",
+        "i64::MAX",
+    ),
+    (
+        "the old records are looked for in the whole table",
+        TABLES_PG,
+        "WHERE at_ms < $1 ORDER BY at_ms LIMIT",
+        "WHERE at_ms + 0 < $1 ORDER BY at_ms LIMIT",
+    ),
+    (
+        "a part of a lap reads the whole table",
+        TABLES_PG,
+        "WHERE key > $1 ORDER BY key LIMIT $2)",
+        "WHERE key || '' > $1 ORDER BY key || '' LIMIT $2)",
+    ),
+    (
+        "the database gives a text another digest than the host",
+        TABLES_PG,
+        "key || chr(31) || sent",
+        "key || chr(30) || sent",
+    ),
+    (
+        "old records are forgotten by commits alone",
+        SERVER,
+        "        self.see_to_records();\n",
+        "",
+    ),
+    (
+        "records are forgotten within their day",
+        RECORDS,
+        "        let before = before.saturating_sub(KEPT_MS);\n",
+        "",
+    ),
+    (
+        "one part of the old records is forgotten, and no more",
+        RECORDS,
+        "    for _ in 0..TIMES {\n        if part()?",
+        "    for _ in 0..1 {\n        if part()?",
+    ),
+    (
+        "how many records there are is told each time",
+        RECORDS,
+        " || self.told.is_some_and(lately)",
+        "",
+    ),
+    (
+        "how many records there are is not kept for the operator",
+        RECORDS,
+        "        self.rows = rows;\n",
+        "",
+    ),
 ]
 
 CARGO = ["cargo", "test", "--quiet", "--locked", "-p", "pw-dev-server", "--", "--exact"]
@@ -102,6 +200,9 @@ TESTS = [
         CARGO + [
             "tests::interactions_kept_are_bounded_per_session",
             "tests::an_interactions_record_answers_it_for_a_day",
+            "tests::records_kept::a_record_in_memory_is_forgotten_after_its_day_though_no_press_comes",
+            "records::tests::many_records_are_told_once_an_hour",
+            "records::tests::one_text_sent_under_two_names_has_two_digests",
         ],
         {},
     ),
@@ -112,7 +213,16 @@ TESTS = [
             "tests::store_pg::on_postgres_an_interactions_record_answers_a_day",
             "tests::store_pg::on_postgres_a_retried_interaction_runs_its_command_once",
             "tests::feed_pg::on_postgres_a_posts_interaction_outlives_its_host",
+            "tests::records_kept::a_record_says_neither_what_was_sent_nor_who_sent_it_on_postgresql",
+            "tests::records_kept::a_record_that_holds_the_text_answers_and_is_rid_of_it_on_postgresql",
+            "tests::records_kept::a_record_is_forgotten_after_its_day_though_no_press_comes_on_postgresql",
+            "tests::records_kept::the_records_are_looked_through_each_hour_in_parts_on_postgresql",
         ],
+        {},
+    ),
+    (
+        ["cargo", "test", "--quiet", "--locked", "-p", "pw-table-postgres", "--lib", "--",
+         "a_pass_over_many_records_reads_few"],
         {},
     ),
 ]

@@ -313,7 +313,7 @@ pub struct Materializer {
     /// Keys a regeneration is in flight for, and a condition to wait on.
     in_flight: Mutex<Vec<String>>,
     done: Condvar,
-    trace: Mutex<Vec<Trace>>,
+    trace: Mutex<pw_resource::Latest<Trace>>,
     policies: Mutex<BTreeMap<String, FragmentPolicy>>,
 }
 
@@ -381,7 +381,7 @@ impl Materializer {
             entries: Mutex::new(BTreeMap::new()),
             in_flight: Mutex::new(Vec::new()),
             done: Condvar::new(),
-            trace: Mutex::new(Vec::new()),
+            trace: Mutex::new(pw_resource::Latest::default()),
             policies: Mutex::new(BTreeMap::new()),
         }
     }
@@ -436,7 +436,7 @@ impl Materializer {
     }
 
     pub fn trace(&self) -> Vec<Trace> {
-        self.trace.lock().expect("trace").clone()
+        self.trace.lock().expect("trace").0.clone()
     }
 
     fn record(&self, t: Trace) {
@@ -608,6 +608,26 @@ impl Materializer {
             params![i64::try_from(before_ms).unwrap_or(i64::MAX)],
         )
         .expect("interactions pruned");
+    }
+
+    /// **At most `most` of those, the oldest first, forgotten in a transaction
+    /// of their own** (ADR-0460), where no command comes: how many.
+    pub fn forget_interactions(&self, before_ms: u64, most: usize) -> u64 {
+        let before = i64::try_from(before_ms).unwrap_or(i64::MAX);
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let gone = self.db().execute(
+            "DELETE FROM interactions WHERE key IN \
+             (SELECT key FROM interactions WHERE at_ms < ?1 ORDER BY at_ms LIMIT ?2)",
+            params![before, most],
+        );
+        gone.expect("interactions forgotten") as u64
+    }
+
+    /// How many interactions are recorded.
+    pub fn interactions(&self) -> u64 {
+        let db = self.db();
+        let count = db.query_row("SELECT count(*) FROM interactions", [], |r| r.get(0));
+        u64::try_from(count.unwrap_or(0_i64)).unwrap_or_default()
     }
 
     /// **An interaction's committed record** (ADR-0325), recorded at

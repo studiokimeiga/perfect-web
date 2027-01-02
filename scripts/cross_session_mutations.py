@@ -92,7 +92,7 @@ MUTANTS = [
         "            // carries its context's cookie, so the session's own.\n"
         "            let session = conn.answered_for();\n"
         "            let _idle = Idle::listed(server, &conn, &session);\n"
-        "            if !server.telling.lock().expect(\"telling\").is_empty() {\n"
+        "            if server.has_to_tell() {\n"
         "                scope.spawn(|| server.tell_waiting());\n"
         "            }\n",
         "                let _ = conn.shutdown(std::net::Shutdown::Both);\n"

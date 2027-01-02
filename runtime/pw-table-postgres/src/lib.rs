@@ -262,7 +262,7 @@ impl OutboxKind {
 
 /// **An interaction's record** (ADR-0325): its key (the session, the command
 /// and the interaction), the arguments it was first sent with, its answer,
-/// at the host's instant; those recorded before `forget_before_ms` forgotten
+/// at the host's instant; one of its key from before `forget_before_ms` replaced
 /// in the same transaction.
 #[derive(Debug, Clone, Copy)]
 pub struct Interaction<'a> {
@@ -481,8 +481,7 @@ impl PgTables {
                 "UPDATE {s}.pw_issued_ids SET last_id = last_id + 1 WHERE singleton RETURNING last_id"
             ),
             interaction: format!(
-                "WITH forgotten AS (DELETE FROM {s}.pw_interactions WHERE at_ms < $1 AND key <> $2) \
-                 INSERT INTO {s}.pw_interactions AS i (key, sent, answer, at_ms) VALUES ($2, $3, $4, $5) \
+                "INSERT INTO {s}.pw_interactions AS i (key, sent, answer, at_ms) VALUES ($2, $3, $4, $5) \
                  ON CONFLICT (key) DO UPDATE SET sent = EXCLUDED.sent, answer = EXCLUDED.answer, \
                  at_ms = EXCLUDED.at_ms WHERE i.at_ms < $1 RETURNING 1"
             ),

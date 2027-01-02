@@ -107,7 +107,9 @@ the third holds a control to what the page shows its predicate holds.
    again is not its recovery or has been done already ("This page is out
    of date. Reload it to go on."; a press is never replayed, ADR charter
    §15.6 test 16); a command that could not be reached, its retries spent
-   ("This could not be sent. Check the connection and try again."); and
+   ("This could not be sent. Check the connection and try again."; since
+   ADR-0460 where it surely did not run, and otherwise that it may have,
+   and to look before trying again); and
    anything else, a handler that failed to load among them ("This did not
    work. Try again."). `data-pw-handler-error` says which:
    `refused:<predicate>`, `unreachable`, `failed`, or the recovery's name.

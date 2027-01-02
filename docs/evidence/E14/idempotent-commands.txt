@@ -1,8 +1,7 @@
 ADR-0121 - an idempotent command runs once per interaction
 
 produced by: just e14-idempotent-commands
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: d010fba4b0342aa5af2e5dc4383415fcceee4b26
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 
 == the contract carries it (compiler/pw-core/tests/component_contract.rs)
@@ -13,49 +12,54 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; fin
 == the reservation keeps what must not run twice (runtime/pw-resource)
 
 test forgetting_a_command_keeps_what_must_not_run_twice ... ok
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 29 filtered out; finished in 0.00s
 
 == the server (spikes/own-renderer/server)
 
-test payments::operation_tests::a_payment_is_begun_once_per_interaction ... ok
-test tests::feed_pg::on_postgres_a_posts_interaction_outlives_its_host ... ok
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test payments::https_tests::an_interaction_that_would_split_the_providers_request_is_never_sent ... ok
+test payments::operation_tests::a_payment_is_begun_once_per_interaction ... ok
+test tests::no_data::a_program_over_no_data_keeps_its_runs_and_interactions_in_the_database ... ok
 test tests::a_retried_interaction_runs_its_command_once ... ok
+test uploads::generic::tests::receipt_from_another_interaction_key_cannot_consume_a_pending_upload_claim ... ok
+test tests::kept_bounded::an_interaction_is_held_to_its_form ... ok
 test tests::an_interactions_record_answers_it_for_a_day ... ok
 test tests::interactions_kept_are_bounded_per_session ... ok
+test tests::tables_pg::a_press_that_conflicted_is_run_again_under_its_interaction ... ok
+test tests::session_commands::invalid_interaction_metadata_is_a_known_refusal_before_any_execution ... ok
+test tests::session_commands::an_old_document_cannot_authorize_a_fresh_interaction_after_same_cookie_reopen ... ok
+test tests::session_commands::same_cookie_reopening_does_not_inherit_prior_interaction_acknowledgements_or_basis ... ok
+test tests::feed_pg::on_postgres_a_posts_interaction_outlives_its_host ... ok
 test tests::store_pg::on_postgres_a_retried_interaction_runs_its_command_once ... ok
 test tests::store_pg::on_postgres_an_interactions_answer_outlives_its_host ... ok
 test tests::store_pg::on_postgres_an_interactions_record_answers_a_day ... ok
-test uploads::generic::tests::receipt_from_another_interaction_key_cannot_consume_a_pending_upload_claim ... ok
-test tests::session_commands::an_old_document_cannot_authorize_a_fresh_interaction_after_same_cookie_reopen ... ok
-test tests::session_commands::invalid_interaction_metadata_is_a_known_refusal_before_any_execution ... ok
-test tests::session_commands::same_cookie_reopening_does_not_inherit_prior_interaction_acknowledgements_or_basis ... ok
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 1225 filtered out; finished in 4.77s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 1488 filtered out; finished in 4.27s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
 
 == the browser, each engine alone (e2e/idempotent-command.spec.mjs)
 
-  ✓  1 [chromium] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (1.7s)
-  ✓  3 [chromium] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (559ms)
-  ✓  2 [chromium] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (2.3s)
-  3 passed (11.8s)
-  ✓  2 [firefox] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (2.3s)
-  ✓  1 [firefox] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (3.6s)
-  ✓  3 [firefox] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (805ms)
-  3 passed (14.1s)
-  ✓  2 [webkit] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (2.0s)
-  ✓  1 [webkit] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (2.7s)
-  ✓  3 [webkit] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (782ms)
-  3 passed (12.3s)
+  ✓  1 [chromium] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (1.5s)
+  ✓  3 [chromium] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (1.5s)
+  ✓  2 [chromium] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (2.0s)
+  3 passed (11.6m)
+  ✓  1 [firefox] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (1.6s)
+  ✓  3 [firefox] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (1.3s)
+  ✓  2 [firefox] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (2.5s)
+  3 passed (1.1m)
+  ✓  2 [webkit] › e2e/idempotent-command.spec.mjs:49:1 › a command request without an interaction is refused (2.3s)
+  ✓  3 [webkit] › e2e/idempotent-command.spec.mjs:40:1 › two presses are two interactions (2.5s)
+  ✓  1 [webkit] › e2e/idempotent-command.spec.mjs:17:1 › a request sent twice is one add (2.9s)
+  3 passed (7.7s)
 
 == mutation controls (scripts/idempotent_commands_mutations.py)
 
-baseline: 72 passed, 0 failed
-the contract does not carry idempotent_by: KILLED (2 of 72 tests fail)
-the host runs a keyed command every time: KILLED (4 of 72 tests fail)
-a request without an interaction runs unkeyed: KILLED (2 of 72 tests fail)
-an interaction reused with other arguments shares the first outcome: KILLED (1 of 72 tests fail)
-every interaction is kept: KILLED (2 of 72 tests fail)
-an unknown outcome is forgotten: KILLED (1 of 72 tests fail)
+baseline: 77 passed, 0 failed
+the contract does not carry idempotent_by: KILLED (3 of 77 tests fail)
+the host runs a keyed command every time: KILLED (9 of 77 tests fail)
+a request without an interaction runs unkeyed: KILLED (2 of 77 tests fail)
+an interaction reused with other arguments shares the first outcome: KILLED (1 of 77 tests fail)
+every interaction is kept: KILLED (2 of 77 tests fail)
+an unknown outcome is forgotten: KILLED (1 of 77 tests fail)
 6 of 6 mutants killed
 memory bound: no process was stopped

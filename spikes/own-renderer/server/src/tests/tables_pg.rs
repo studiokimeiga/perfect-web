@@ -188,7 +188,7 @@ pub(super) fn served_on(out: &std::path::Path, database: &crate::tables_pg::Data
 }
 
 /// The guestbook, built as `guestbook.sh` builds it.
-fn guestbook() -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn guestbook() -> (tempfile::TempDir, std::path::PathBuf) {
     super::tables::built(&["examples/guestbook"], &[])
 }
 
@@ -1208,7 +1208,7 @@ fn a_command_waiting_for_its_session_holds_no_other_session_up() {
 
 /// The guestbook on PostgreSQL, a reader signing in through its provider's
 /// flow: the session it gives, and the one the browser came with.
-fn signed_in_on_postgresql(s: &Server, came_with: &str) -> String {
+pub(super) fn signed_in_on_postgresql(s: &Server, came_with: &str) -> String {
     let provider = Arc::new(super::sign_in::TestProvider::default());
     s.identity
         .use_provider(provider.clone(), super::sign_in::REDIRECT);
@@ -1808,6 +1808,11 @@ fn refusing_commits(
 /// rollback takes back, and refused with SQLSTATE `errcode` where `refused`
 /// holds of its count, `n`.
 fn count_commits(schema: &Schema, refused: &str, errcode: &str) {
+    count_commits_on(schema, ENTRIES, refused, errcode);
+}
+
+/// [`count_commits`], of another table's rows.
+fn count_commits_on(schema: &Schema, table: &str, refused: &str, errcode: &str) {
     schema
         .sql(&format!(
             "CREATE SEQUENCE commits START 1; \
@@ -1815,7 +1820,7 @@ fn count_commits(schema: &Schema, refused: &str, errcode: &str) {
              $$ DECLARE n bigint := nextval(quote_ident(TG_TABLE_SCHEMA) || '.commits'); \
              BEGIN IF {refused} THEN RAISE EXCEPTION 'fixture refuses commit %', n \
              USING ERRCODE = '{errcode}'; END IF; RETURN NULL; END $$; \
-             CREATE CONSTRAINT TRIGGER counted AFTER INSERT OR DELETE ON \"Entries\" \
+             CREATE CONSTRAINT TRIGGER counted AFTER INSERT OR DELETE ON {table} \
              DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION counted();"
         ))
         .asserted("a trigger counting the commits");
@@ -1842,6 +1847,156 @@ fn a_press_that_conflicted_is_run_again_under_its_interaction() {
     // Sent again, it is answered as it was, and nothing runs.
     assert_eq!(sign(&s, "a", "Once", "i-1"), landed);
     assert_eq!(commits(&schema), ["2"]);
+}
+
+/// **Whatever its command declares** (ADR-0460): one that says no
+/// `idempotent_by` has its press's interaction all the same, and is run again
+/// under it.
+#[test]
+fn a_press_that_conflicted_is_run_again_whatever_its_command_declares() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = super::sent_again::program();
+    let schema = Schema::new(&url, "plain");
+    let s = serve(&out, &schema);
+    count_commits_on(&schema, "\"Tallies\"", "n = 1", "40001");
+    super::sent_again::sent(&s, "tally.app.plain", Some("press-1"));
+    assert_eq!(commits(&schema), ["2"]);
+    super::sent_again::ran(&s, "tally.app.plain", 1);
+    assert_eq!(schema.count("pw_interactions"), "1");
+}
+
+/// `text` signed by the owner as `interaction` on `s`, for a thread of its
+/// own: it asserts nothing, so that a test fails at one assertion, its own
+/// (the strict mutation producer counts no other failure as a kill).
+fn pressed_as(s: &Server, text: &str, interaction: &str) -> Result<Answered, String> {
+    s.command_answer(SIGN, "owner", &[serde_json::json!(text)], Some(interaction))
+}
+
+/// How many of `s`'s outcomes are not known.
+fn unsettled(s: &Server) -> usize {
+    s.unsettled.lock().asserted("unsettled").len()
+}
+
+/// `text` signed by the owner as `i-1` on `s`, whose session's row another
+/// transaction writes meanwhile, and commits with `also`: the first run
+/// conflicts there.
+fn sign_as_its_session_is_written(
+    s: &Server,
+    schema: &Schema,
+    text: &str,
+    also: &str,
+) -> Result<Answered, String> {
+    let mut writer = schema.client().asserted("another writer");
+    writer
+        .batch_execute("BEGIN; UPDATE pw_sessions SET seen = seen")
+        .asserted("the session's row written");
+    std::thread::scope(|scope| {
+        let pressed = scope
+            .spawn(|| s.command_answer(SIGN, "owner", &[serde_json::json!(text)], Some("i-1")));
+        while !pressed.is_finished() && !schema.waits_for_a_row() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let waited = !pressed.is_finished();
+        let committed = writer.batch_execute(&format!("{also}; COMMIT"));
+        let answered = pressed
+            .join()
+            .unwrap_or_else(|failed| std::panic::resume_unwind(failed));
+        assert!(waited, "the press waited for its session's row");
+        committed.asserted("the write committed");
+        answered
+    })
+}
+
+const RECORDS_GONE: &str = "ALTER TABLE pw_interactions RENAME TO away";
+const RECORDS_BACK: &str = "ALTER TABLE away RENAME TO pw_interactions";
+
+/// **A press that kept nothing, whose record could not be read, is let go of
+/// once the records can be** (ADR-0460), though another host still runs it:
+/// sent again here, it waits for that one and is answered as it committed.
+/// Until then its outcome is not known, and it is not run.
+#[test]
+fn a_press_that_kept_nothing_is_let_go_of_once_the_records_are_read() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "unread_record");
+    let (a, b) = pair(&out, &schema);
+    let unread = sign_as_its_session_is_written(&a, &schema, "Once", RECORDS_GONE);
+    assert!(unread.is_err(), "{unread:?}");
+    assert_eq!((unsettled(&a), a.commands.commands_held()), (1, 1));
+    a.let_go_of_readers();
+    assert_eq!(unsettled(&a), 1, "the records are not to be read");
+    schema.sql(RECORDS_BACK).asserted("the records are back");
+    // The other host has the press, and has not committed it.
+    let (entered, reached) = std::sync::mpsc::channel();
+    let (release, go) = std::sync::mpsc::channel::<()>();
+    *b.after_command_authority.lock().asserted("the hook") = Some(Box::new(move |_, _, _| {
+        let _ = entered.send(());
+        let _ = go.recv_timeout(REACHED);
+    }));
+    let (left, there, here) = std::thread::scope(|scope| {
+        let there = scope.spawn(|| pressed_as(&b, "Once", "i-1"));
+        reached.recv_timeout(REACHED).asserted("the other runs it");
+        a.let_go_of_readers();
+        let left = (unsettled(&a), a.commands.commands_held());
+        let here = scope.spawn(|| pressed_as(&a, "Once", "i-1"));
+        while !here.is_finished() && schema.waiting() == "0" {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = release.send(());
+        (left, there.join(), here.join())
+    });
+    assert_eq!(left, (0, 0), "let go of");
+    let there = there.asserted("the other ended").asserted("the other");
+    let here = here.asserted("this one ended").asserted("this one");
+    assert!(there.committed && here.committed, "{there:?}, {here:?}");
+    assert_eq!(schema.count(ENTRIES), "1");
+    assert_eq!(schema.count("pw_interactions"), "1");
+}
+
+/// **And one whose last run was sent to its commit is kept**, with no record:
+/// the first run conflicted, the second's `COMMIT` was never answered, and the
+/// records could not be read then. Once they can, they hold nothing of it, as
+/// where that commit is under way still.
+#[test]
+fn a_press_that_conflicted_and_may_have_committed_is_kept() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "may_have");
+    let proxy = LosingProxy::start(&url);
+    let mut database = schema.database();
+    database.url = proxy.url(&database.url);
+    let s = served_on(&out, &database);
+    s.identity.signed_in_for_test("owner", "u-ada", "Ada");
+    schema
+        .sql(
+            "CREATE SEQUENCE commits START 1; \
+             CREATE FUNCTION counted() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN IF nextval(quote_ident(TG_TABLE_SCHEMA) || '.commits') = 1 THEN \
+             RAISE EXCEPTION 'fixture refuses the first' USING ERRCODE = '40001'; END IF; \
+             EXECUTE format('DELETE FROM %I.pw_interactions', TG_TABLE_SCHEMA); \
+             EXECUTE format('ALTER TABLE %I.pw_interactions RENAME TO away', TG_TABLE_SCHEMA); \
+             RETURN NULL; END $$; \
+             CREATE CONSTRAINT TRIGGER counted AFTER INSERT ON \"Entries\" \
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION counted();",
+        )
+        .asserted("a trigger at the commits");
+    let armed = proxy.armed.clone();
+    *s.before_command_authority.lock().asserted("the hook") = Some(Box::new(|s: &Server| {
+        // The first run's, which leaves one for the second.
+        *s.before_command_authority.lock().asserted("the hook") = Some(Box::new(|s: &Server| {
+            *s.before_commit.lock().asserted("the hook") = Some(Box::new(move |_: &Server| {
+                armed.store(true, Ordering::SeqCst)
+            }));
+        }));
+    }));
+    let unknown = s.command_answer(SIGN, "owner", &[serde_json::json!("Lost")], Some("i-1"));
+    assert!(unknown.is_err(), "{unknown:?}");
+    assert_eq!(proxy.lost.load(Ordering::SeqCst), 1, "the answer was lost");
+    assert_eq!(commits(&schema), ["2"], "it conflicted once");
+    schema.sql(RECORDS_BACK).asserted("the records are back");
+    assert_eq!(schema.count("pw_interactions"), "0");
+    s.let_go_of_readers();
+    assert_eq!((unsettled(&s), s.commands.commands_held()), (1, 1));
 }
 
 /// **And at most as many times as the data layer runs its own**: one that
@@ -1957,6 +2112,62 @@ fn a_press_answered_from_another_hosts_record_is_shown_here() {
         "its other readers are to be told: {telling:?}"
     );
     assert_eq!(schema.count(ENTRIES), "1");
+}
+
+/// **An answer from a record waits for no other press of its session**
+/// (ADR-0460), as another tab's, which has the session's turn on that host. It
+/// is answered while the other holds it, and its pages are read again once that
+/// one ends: also where nothing the host hears says what changed.
+#[test]
+fn a_press_answered_from_a_record_waits_for_no_other_of_its_session() {
+    let Some(url) = database() else { return };
+    let (_dir, out) = guestbook();
+    let schema = Schema::new(&url, "turn");
+    let (a, b) = pair(&out, &schema);
+    for (interaction, text, is_heard) in [("i-1", "Once", true), ("i-2", "Twice", false)] {
+        assert!(!shown(&b, "owner").contains(text));
+        b.telling.lock().asserted("telling").clear();
+        let before = waiting_frames(&b, "owner").len();
+        assert!(sign(&a, "owner", text, interaction).committed);
+        if !is_heard {
+            // As a commit of its own, whose answer it lost: none hears its own.
+            let own = format!("UPDATE pw_outbox SET host = '{}'", generic_tail(&b).host());
+            schema.sql(&own).asserted("nothing is heard of it");
+        }
+        let turns = b.one_at_a_time("owner");
+        let (answered, sent) = std::thread::scope(|scope| {
+            let other = turns.lock().asserted("another press's turn");
+            let pressed = scope.spawn(|| {
+                let answer = pressed_as(&b, text, interaction);
+                // Nor does what other sessions are to be told.
+                if !is_heard {
+                    b.tell_waiting();
+                }
+                answer
+            });
+            let begun = Instant::now();
+            while !pressed.is_finished() && begun.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let answered = pressed.is_finished();
+            let sent = waiting_frames(&b, "owner").len();
+            drop(other);
+            let answer = pressed.join().asserted("ended").asserted("answered");
+            assert!(answer.committed, "{answer:?}");
+            (answered, sent)
+        });
+        assert!(answered, "it waited for the session's turn");
+        assert_eq!(sent, before, "nothing is sent out of its turn");
+        assert!(b.has_to_tell());
+        b.tell_waiting();
+        assert!(!b.has_to_tell());
+        let sent = waiting_frames(&b, "owner").split_off(before);
+        assert!(
+            sent.iter().any(|frame| frame.contains(text)),
+            "its page was told: {sent:?}"
+        );
+    }
+    assert_eq!(schema.count(ENTRIES), "2");
 }
 
 /// **An answer from a record stands where the other hosts' commits cannot be

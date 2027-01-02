@@ -1,8 +1,7 @@
 ADR-0302 - a refusal is told where the press was: its mutation controls, part 2 of 2
 
 produced by: just e14-refusal-2
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: 7704c0d9b59422295f039b858872e9a162fe03c3
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0

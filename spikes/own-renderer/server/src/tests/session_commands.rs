@@ -340,6 +340,12 @@ fn logout_after_commit_refuses_private_delivery_without_claiming_rollback() {
             && !response.contains("\"basis\""),
         "delivery refusal cannot expose private data or pretend this commit rolled back: {response}"
     );
+    // It ran, so its reader is told to look before they press again (ADR-0460);
+    // one whose session changed before its command ran is told to reload alone.
+    assert!(
+        response.contains("Reload the page. Look before trying again."),
+        "{response}"
+    );
 }
 
 #[test]

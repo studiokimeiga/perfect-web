@@ -544,6 +544,18 @@ test("a host that is long away, and then cannot read the page once, keeps it", a
   await expect(page.locator("#draft")).toHaveValue("half");
 });
 
+test("a page that its proxy refuses for now is asked for again", async ({ page }) => {
+  await listening(page, 0);
+  await page.locator("#draft").fill("half");
+  // As nginx answers whoever is past a limit of its own (ADR-0460).
+  const refusal = { status: 429, contentType: "text/html", body: "<h1>429 Too Many Requests</h1>" };
+  const asked = await answered(page, (route, times) => (times <= 2 ? route.fulfill(refusal) : route.fallback()));
+  await told(page);
+  await tookIt(page);
+  expect(asked.times).toBe(3);
+  await expect(page.locator("#draft")).toHaveValue("half");
+});
+
 test("a page its host cannot read is loaded, and says so", async ({ page }) => {
   await listening(page, 0);
   const asked = await answered(page, async (route) => {
@@ -821,13 +833,13 @@ test("what a press was told stays beside it", async ({ page }) => {
   await page.route("**/command/**", (route) => route.abort());
   await page.locator("#clear").click();
   const said = page.locator("#clear + .pw-refusal");
-  await expect(said).toHaveText(/could not be sent/, { timeout: 15_000 });
+  await expect(said).toHaveText(/may have gone through/, { timeout: 15_000 });
   await page.locator("#sent-to").fill("kept");
   await add(page, 1);
   back();
   await expect(page.locator("#count")).toHaveText("2");
   await tookIt(page);
-  await expect(said).toHaveText(/could not be sent/);
+  await expect(said).toHaveText(/may have gone through/);
   await expect(page.locator("#clear")).toHaveAttribute("aria-describedby", await said.getAttribute("id"));
   await expect(page.locator("#sent-to")).toHaveValue("kept");
 });

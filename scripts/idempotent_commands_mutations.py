@@ -32,8 +32,10 @@ MUTANTS = [
     (
         "the host runs a keyed command every time",
         SERVER,
-        "        let Some(key_type) = &export.idempotent_by else {\n",
-        "        let Some(key_type) = &None::<String> else {\n",
+        # Re-anchored by ADR-0460: what has an interaction runs once, whatever its
+        # command declares.
+        "            (Some(key_type), _) => key_type.as_str(),\n            (None, Some(_)) => \"its press\",\n            (None, None) => {\n",
+        "            (Some(key_type), _) if false => key_type.as_str(),\n            _ => {\n",
     ),
     (
         "a request without an interaction runs unkeyed",

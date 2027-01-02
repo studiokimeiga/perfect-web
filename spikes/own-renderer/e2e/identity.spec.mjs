@@ -216,8 +216,9 @@ test("a press no answer comes for is told so", async ({ page }, testInfo) => {
   await page.route("**/command/feed.app.like", (route) => route.abort("failed"));
   const like = post(page, "Hello, feed.").getByRole("button", { name: "Like" });
   await like.click();
+  // The page was on the network as it was sent, so it may have run (ADR-0460).
   await expect(post(page, "Hello, feed.").locator(".pw-refusal")).toHaveText(
-    "This could not be sent. Check the connection and try again.",
+    "No answer came, so this may have gone through. Look before trying again.",
   );
   await expect(like).toHaveAttribute("data-pw-handler-error", "unreachable");
   // No answer at all is the network's, told the reader: no developer's error

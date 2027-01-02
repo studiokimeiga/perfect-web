@@ -39,12 +39,15 @@ pub(crate) fn environment(name: &str) -> Option<String> {
 // What it refuses at start
 // ---------------------------------------------------------------------------
 
-/// The settings that name a database.
-const DATABASES: [&str; 3] = [
-    "PW_FEED_DATABASE_URL",
-    "PW_STORE_DATABASE_URL",
-    "PW_TABLES_DATABASE_URL",
-];
+/// The setting that names the database of the tables a program declares: the
+/// one a production deployment is given.
+const TABLES: &str = "PW_TABLES_DATABASE_URL";
+
+/// The settings that open an adapter written by hand for one program's data.
+/// Neither adapter can tell a commit its database refused from one it did not
+/// answer, so a host keeps what it cannot know with no end to it (ADR-0460):
+/// they are for development, tests and measurements.
+const BY_HAND: [&str; 2] = ["PW_FEED_DATABASE_URL", "PW_STORE_DATABASE_URL"];
 
 /// What a command that schedules another imports (`pw-core`'s
 /// `SCHEDULES_INTERFACE`).
@@ -81,7 +84,7 @@ impl Program {
     /// gives it. A run it scheduled is kept there too.
     fn database(&self) -> Option<&'static str> {
         if crate::tables::imports_tables(&self.contracts) {
-            Some("PW_TABLES_DATABASE_URL")
+            Some(TABLES)
         } else if self.imports("feed:") {
             Some("PW_FEED_DATABASE_URL")
         } else if self.imports("kiokun:") {
@@ -146,8 +149,8 @@ fn unread(deployment: &Deployment, said: Said<'_>) -> Vec<String> {
 }
 
 /// What it is refused for as it is stated: an origin that is not `https`,
-/// sessions nothing signs, a measurement's setting, a database on another
-/// machine.
+/// sessions nothing signs, a measurement's setting, a database for an adapter
+/// written by hand, or one on another machine.
 fn refused_at(deployment: &Deployment, said: Said<'_>) -> Vec<String> {
     let mut refused = Vec::new();
     if !deployment.origin.starts_with("https://") {
@@ -165,14 +168,19 @@ fn refused_at(deployment: &Deployment, said: Said<'_>) -> Vec<String> {
                 .to_string(),
         );
     }
-    let elsewhere = |name: &&str| said(name).is_some_and(|url| !is_on_this_machine(&url));
-    refused.extend(DATABASES.iter().filter(|name| elsewhere(name)).map(|name| {
-        // Its address is never said: it may hold a password.
+    // No database's address is ever said: it may hold a password.
+    let by_hand = BY_HAND.iter().filter(|name| said(name).is_some());
+    refused.extend(by_hand.map(|name| {
         format!(
-            "{name} is no database on this machine (its socket, or its loopback): this server \
-             speaks to one without TLS"
+            "{name} is for development and tests: use {TABLES}, for tables the program declares"
         )
     }));
+    if said(TABLES).is_some_and(|url| !is_on_this_machine(&url)) {
+        refused.push(format!(
+            "{TABLES} is no database on this machine (its socket, or its loopback): this server \
+             speaks to one without TLS"
+        ));
+    }
     refused
 }
 
@@ -206,8 +214,14 @@ const LOST: &str = "what the program keeps would be lost with this process, or w
 /// development, data kept where it would be lost, or data that is a sample.
 fn refused_of(program: &Program, said: Said<'_>) -> Vec<String> {
     let is_kiokun = program.imports("kiokun:");
-    let database = program.database().filter(|name| said(name).is_none());
-    let database = database.map(|name| format!("{name} is not said: {LOST}"));
+    let database = match program.database() {
+        Some(name) if BY_HAND.contains(&name) => Some(format!(
+            "what it keeps would be where {name} says, which is for development and tests: a \
+             program for production declares tables, and {TABLES} names their database"
+        )),
+        Some(name) if said(name).is_none() => Some(format!("{name} is not said: {LOST}")),
+        _ => None,
+    };
     let mut refused: Vec<String> = database.into_iter().collect();
     // Each a directory that is there: one made where a disk was not mounted
     // would be lost with it.

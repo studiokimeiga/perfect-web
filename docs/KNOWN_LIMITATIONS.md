@@ -113,6 +113,25 @@
   TLS.
 - **One thread holds each open page** (ADR-0446): of the 2048 connections it
   takes, 1536 are open pages at most. One more is asked to come back later.
+- **What it keeps for its readers has an end** (ADR-0460), but for one: that a
+  command's outcome is not known, where the database's answer to its commit was
+  lost and no record of it is found. It is refused for as long as the host runs.
+- **It has 256 commands under way at most** (ADR-0460), and runs one at a time on the
+  program's tables. Past that a press is sent again by its page for some seconds, and
+  then fails.
+- **What a command answered is kept readable for a day** (ADR-0460), in the database,
+  so that its press sent again is answered and not run twice; and longer in the
+  last 14 nightly copies. What was sent is kept as a digest, against which who has the database
+  can try a guess. No number bounds these records: past 250,000 the log says so.
+- **A command set for later is kept readable** (ADR-0334): its arguments, twice, and its
+  user's id, in the database's `pw_runs`. Until it has run or is cancelled, however far off
+  that is. One that failed six times is kept with why, with no end, until the same is set
+  again or cancelled by its user, or the operator removes it. And 14 nightly copies longer.
+- **A press that had no answer may have run**, and its reader is told to look before
+  trying again: made anew, it is another. One that never left is told so where the browser
+  knew that it had no network.
+- **Readers behind one address share its part of the host** (ADR-0460): 256 open
+  pages, and 429 past it. An address is Cloudflare's word.
 - **A new version is started once the last has ended**: for a few seconds
   nothing listens, and the proxy says so to whoever asks then. A press under way
   for more than eight seconds is cut off, whole or not done at all.
@@ -124,9 +143,10 @@
   server sends is named with a key made from it.
 - **A file whose type the server does not know is not sent**, a JSON file among
   them: it is 404 in production, and served in development.
-- **No one signs in to it yet**: `PW_IDENTITY=none` is the only identity that
-  starts. What requires a signed-in reader always refuses, and a program that
-  takes uploads, which only such a reader may send, is refused at start.
+- **Readers sign in at an OpenID provider or not at all**: `PW_IDENTITY=oidc`
+  (ADR-0450) and `PW_IDENTITY=none` are the identities that start. Under `none`,
+  what requires a signed-in reader always refuses, and a program that takes
+  uploads, which only such a reader may send, is refused at start.
 - **The log says what failed, and how the database did**, and no other reason: a
   failure's own words may hold what a reader wrote.
 
@@ -228,17 +248,19 @@ memory adapter does (ADR-0338's D3), with these limits:
   trigger or rule another hand puts on them is met at a commit (a dropped
   outbox row refuses it).
 - **Two hosts' concurrent growth of one bounded table conflict** (each
-  growth write counts the table to its bound), and one keeps nothing; the
-  interaction record's forgetting, in every command that records one, may
-  make two hosts' commands conflict too. The host runs the one that kept
+  growth write counts the table to its bound), and one keeps nothing. (A
+  commit no longer forgets old records on a program's tables, which made two
+  hosts' commands conflict too: the host's sweep does, ADR-0460.) The host
+  runs the one that kept
   nothing again, four runs at most, then refuses it (ADR-0397, amended
-  2026-12-27). Neither is measured under load;
+  2026-12-27). It is not measured under load;
   latency and throughput are not claimed (statement counts only).
 - **What running a press again does not mend** (ADR-0397, amended
   2026-12-27):
-  - a command that declares no `idempotent_by` is refused at its first
-    conflict, as it has no interaction to be run again under, and so is what
-    an operator asks;
+  - what no page sent and declares no `idempotent_by` is refused at its first
+    conflict, as it has no interaction to be run again under, and so are what
+    an operator asks and a payment's settlement, until it is asked again. A
+    press is run again whatever its command declares (ADR-0460);
   - a payment begun by a run that kept nothing may be left unpaid at the
     provider, where the next run names another order: no order here names it.
     The same press committed by another host between the runs does this too;
@@ -248,7 +270,9 @@ memory adapter does (ADR-0338's D3), with these limits:
   - a press whose session's lock is held for more than nine seconds is told
     "This did not work. Try again.", though the holder may be the same press
     on another host, which commits afterwards. Pressed again, it may be done
-    twice.
+    twice. Where the page saw a sending of it lost, it says instead that the
+    press may have gone through (ADR-0460), and this is left only where the
+    page saw none.
 - **References of a composite key or across sources** are refused, as
   memory refuses them; CockroachDB (T5) is not tried.
 
@@ -1298,10 +1322,9 @@ awaited in order. What remains:
   remains pending" of ADR-0173). Each send has ten seconds for its whole
   answer, its body included, and is sent again as `retry` allows; a press
   therefore settles within its sends' deadlines, but:
-  - a press whose sends are all given up is told it "could not be sent"
-    (ADR-0302's words), though it may have reached the host and committed;
-    the page shows what its subscription brings, and nothing says the
-    outcome was unknown;
+  - a press whose sends are all given up is told that it may have gone
+    through, and to look before trying again (ADR-0460). The page shows what
+    its subscription brings, and does not find out for the reader;
   - the host never hears that a page gave up: a command still running, or
     arriving late, can run after the next command its page sent, naming none;
   - the host's own side has no deadline (a command's run, the session's turn,

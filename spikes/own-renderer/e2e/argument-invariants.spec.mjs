@@ -143,8 +143,6 @@ test("a press whose request is altered on the way is refused, and says so", asyn
   page.on("pageerror", (e) => uncaught.push(e.message));
   // The page sends three stars; the request arrives claiming six. The route
   // sends it on, keeps what the host answered, and gives the page that.
-  // (Read here, not from the page's response: the runtime reads no body of
-  // a refused command, and Chromium then gives a test none either.)
   let answered = null;
   await page.route("**/command/demo.invariants.rate", async (route) => {
     const response = await route.fetch({ postData: JSON.stringify(["ab", 6, ""]) });

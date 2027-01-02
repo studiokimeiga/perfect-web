@@ -131,6 +131,14 @@ struct Subscriber {
     /// [`LIVE`], so what changed was not derived for it then; it is, when
     /// it next asks.
     stale: bool,
+    /// Its document was rendered, and is its page's to show (ADR-0460).
+    served: bool,
+    /// A page of it has subscribed.
+    asked: bool,
+    /// How many bytes what it shows takes, and what its address named
+    /// (ADR-0460).
+    shows: usize,
+    named: usize,
 }
 
 /// How many notes a document's trail keeps.
@@ -262,6 +270,10 @@ impl Subscriber {
                 uptime_ms()
             )]),
             stale: false,
+            served: false,
+            asked: false,
+            shows: 0,
+            named: 0,
         }
     }
 
@@ -491,6 +503,12 @@ const DOCUMENT_ATTEMPTS: u32 = 3;
 /// far more often than this.
 const IDLE: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// **How long a document waits for its page to subscribe** (ADR-0460): many
+/// ask for one and never do, as a crawler does. A page subscribes as soon as
+/// its runtime runs, which is a few seconds on a slow connection. One that is
+/// later is read again where it stands (ADR-0443).
+const FIRST_ASKED_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// **A command whose page was shown to another reader** (track
 /// `store-accounts`, Q3): the reader signed in or out in another tab, so the
 /// session the browser now sends is not the one the page was served to.
@@ -600,19 +618,76 @@ fn forget_idle(
 ) -> (Vec<Doc>, Vec<String>) {
     let idle: Vec<Doc> = queue
         .iter()
-        .filter(|(_, w)| now.saturating_duration_since(w.seen) >= IDLE)
+        .filter(|(_, w)| {
+            let most = match w.served && !w.asked {
+                true => FIRST_ASKED_WITHIN,
+                false => IDLE,
+            };
+            now.saturating_duration_since(w.seen) >= most
+        })
         .map(|(doc, _)| doc.clone())
         .collect();
-    for doc in &idle {
+    let gone = forget_documents(queue, &idle);
+    (idle, gone)
+}
+
+/// **How many bytes the documents kept for a page that does not ask hold, of
+/// what they show** (ADR-0460): of those whose page has not subscribed yet, and
+/// as many of those whose page asks no more. A thirtieth of the smallest
+/// machine each, as what commands leave.
+const DOCUMENT_BYTES: usize = 64 * 1024 * 1024;
+
+/// **Forget the documents past `most`, or past [`DOCUMENT_BYTES`]** (ADR-0460), as [`forget_idle`] says
+/// them: `most` of those whose page has not subscribed yet, and `most` of
+/// those whose page did and asks no more. The oldest go, each to be read again
+/// by its page if it is there (ADR-0443). One that a page asks for now is
+/// bounded by its connection, and so is one that is being rendered: neither is
+/// counted, and neither goes.
+fn forget_past(
+    queue: &mut BTreeMap<Doc, Subscriber>,
+    now: std::time::Instant,
+    most: usize,
+) -> (Vec<Doc>, Vec<String>) {
+    let past = |is_one: &dyn Fn(&Subscriber) -> bool| -> Vec<Doc> {
+        let mut them: Vec<(std::time::Instant, &Doc, usize)> = (queue.iter())
+            .filter(|(_, w)| is_one(w))
+            .map(|(doc, w)| (w.seen, doc, w.shows + w.named))
+            .collect();
+        let mut bytes: usize = them.iter().map(|(_, _, holds)| holds).sum();
+        let mut over = them.len().saturating_sub(most);
+        if over > 0 || bytes > DOCUMENT_BYTES {
+            them.sort();
+        }
+        bytes -= them[..over]
+            .iter()
+            .map(|(_, _, holds)| holds)
+            .sum::<usize>();
+        // The latest stays, however large: its page is about to subscribe.
+        while bytes > DOCUMENT_BYTES && over + 1 < them.len() {
+            bytes -= them[over].2;
+            over += 1;
+        }
+        (them[..over].iter())
+            .map(|(_, doc, _)| (*doc).clone())
+            .collect()
+    };
+    let mut over = past(&|w| w.served && !w.asked);
+    over.extend(past(&|w| w.asked && !w.live(now)));
+    let gone = forget_documents(queue, &over);
+    (over, gone)
+}
+
+/// Each session of `documents` left with none, once they are gone.
+fn forget_documents(queue: &mut BTreeMap<Doc, Subscriber>, documents: &[Doc]) -> Vec<String> {
+    for doc in documents {
         queue.remove(doc);
     }
-    let mut gone: Vec<String> = idle
-        .iter()
-        .map(|(session, _)| session.clone())
+    let sessions: std::collections::BTreeSet<&String> =
+        documents.iter().map(|(session, _)| session).collect();
+    (sessions.into_iter())
         .filter(|session| documents_of(queue, session).is_empty())
-        .collect();
-    gone.dedup();
-    (idle, gone)
+        .cloned()
+        .collect()
 }
 
 impl Subscriber {
@@ -661,6 +736,7 @@ impl Subscriber {
 
     /// Forget what the client has acknowledged.
     fn acknowledge(&mut self, through: u64) {
+        self.asked = true;
         self.frames.retain(|(s, _)| *s > through);
     }
 }
@@ -717,6 +793,67 @@ struct Shown {
     /// The version of the session's entry when a document's read began, which
     /// is no later than what was read.
     cart_version: u64,
+}
+
+impl Shown {
+    /// **How many bytes it takes**, near enough (ADR-0460): its texts, and what
+    /// holds each.
+    fn weight(&self) -> usize {
+        let text = |t: &String| 48 + t.len();
+        let maybe = |t: &Option<String>| t.as_ref().map_or(48, text);
+        let texts: usize = self
+            .texts
+            .values()
+            .chain(self.blocks.values())
+            .map(text)
+            .sum();
+        let lists: usize = (self.lists.iter())
+            .map(|(name, items)| text(name) + items.iter().map(value_weight).sum::<usize>())
+            .sum();
+        let attributes: usize = (self.attributes.values())
+            .map(|(name, value)| text(name) + maybe(value))
+            .sum();
+        let captures: usize = self.captures.values().map(maybe).sum();
+        let title = self.title.as_ref().map_or(0, |(_, title)| text(title));
+        let bindings: usize = (self.bindings.iter().flat_map(|all| all.iter()))
+            .map(|(name, value)| text(name) + crate::materializations::weight(value))
+            .sum();
+        let speculated: usize = (self.speculated.iter())
+            .map(|(name, value)| text(name) + json_weight(value))
+            .sum();
+        let cart = self.cart.as_ref().map_or(0, json_weight);
+        std::mem::size_of::<Shown>()
+            + (texts + lists + attributes + captures)
+            + (title + bindings + speculated + cart)
+    }
+}
+
+/// How many bytes `value` takes, near enough.
+fn value_weight(value: &Value) -> usize {
+    let within = match value {
+        Value::Text(text) => text.len(),
+        Value::Bool(_) | Value::Int(_) | Value::Float(_) => 0,
+        Value::List(items) => items.iter().map(value_weight).sum(),
+        Value::Record(fields) => (fields.iter())
+            .map(|(name, value)| 24 + name.len() + value_weight(value))
+            .sum(),
+        Value::Raw { html, capability } => html.len() + capability.len(),
+        Value::Variant { case, payload } => case.len() + payload.as_deref().map_or(0, value_weight),
+    };
+    std::mem::size_of::<Value>() + within
+}
+
+fn json_weight(value: &serde_json::Value) -> usize {
+    use serde_json::Value as Json;
+    let within = match value {
+        Json::Null | Json::Bool(_) | Json::Number(_) => 0,
+        Json::String(text) => text.len(),
+        Json::Array(items) => items.iter().map(json_weight).sum(),
+        Json::Object(fields) => (fields.iter())
+            .map(|(name, value)| 24 + name.len() + json_weight(value))
+            .sum(),
+    };
+    std::mem::size_of::<Json>() + within
 }
 
 /// **The recommender the store's data layer reaches** (ADR-0148): what
@@ -1013,8 +1150,11 @@ mod kiokun;
 mod device;
 // ADR-0304: the platform's clock, and what a value read by it holds until.
 mod clock;
+// ADR-0460: how long what a session's commands leave is kept, and how much.
+mod visits;
 // ADR-0305: a page's commands run in the order it sent them.
 mod order;
+mod records;
 // TRACK SEAM (store-search): the store's search, in its data layer (W9).
 mod search;
 // TRACK SEAM (store-hours): a store's opening hours (W9).
@@ -1200,7 +1340,9 @@ struct Server {
     /// interleaved, and two values were sent at one version: a page took the
     /// first, ignored the second, and lost a line until the next change.
     /// Taken in turn since ADR-0271.
-    sessions: Mutex<BTreeMap<String, Arc<Turns>>>,
+    /// Kept only while one is held or waited for (ADR-0460), as a scheduled
+    /// run's is: with none, the next begins as a new one does.
+    sessions: Mutex<BTreeMap<String, std::sync::Weak<Turns>>>,
     /// The graph the compiler emitted: what each command emits and what each
     /// entry listens for. Read once; a test replaces it.
     graph: pw_materialize::Graph,
@@ -1353,6 +1495,10 @@ struct Server {
     /// with the session that committed: told once the request that
     /// committed is answered (`tell_waiting`).
     telling: Mutex<Vec<(String, Vec<Reached>)>>,
+    /// **The sessions whose pages are owed a reading** (ADR-0460): a press of
+    /// each was answered from its record while another held the session's turn
+    /// ([`Server::refresh_recorded`]). Whoever tells next reads them.
+    rereading: Mutex<std::collections::BTreeSet<String>>,
     /// **A test's telling made slow**: how long `tell_waiting` waits before
     /// it tells, so a test can show what does not wait on it.
     #[cfg(test)]
@@ -1492,9 +1638,19 @@ struct Server {
     /// its session and its command; [`Server::interactions`] binds it to the
     /// arguments and bounds how many are kept.
     commands: pw_resource::Resources,
+    /// **The sessions that sent commands, and how much is kept of each**
+    /// (ADR-0460): of `interactions`, `commands` and `order`.
+    visits: Mutex<visits::Visits>,
     /// Per session, the interaction keys held in `commands`, oldest first,
-    /// each with the arguments it was first sent with.
+    /// each with the digest of the arguments it was first sent with
+    /// ([`records::sent_digest`]): they are compared, and never read.
     interactions: Mutex<BTreeMap<String, std::collections::VecDeque<(String, String)>>>,
+    /// **The outcomes that are not known** (ADR-0460), each until the record
+    /// its commit wrote is read.
+    unsettled: Mutex<std::collections::VecDeque<Unsettled>>,
+    /// **How many records of commands' answers there are** (ADR-0460), and
+    /// when they are next seen to.
+    records: Mutex<records::Counted>,
     /// **The host's wall clock at start** (ADR-0304), in milliseconds since
     /// the epoch: [`Server::now`] is it and the query clock since.
     epoch: i64,
@@ -1545,10 +1701,24 @@ const LOCKS_WITHIN: std::time::Duration = std::time::Duration::from_secs(9);
 /// cost, stated rather than unbounded memory.
 const INTERACTIONS_PER_SESSION: usize = 64;
 
-/// **How long an interaction's committed record answers a retry** (ADR-0325):
-/// a day, as Stripe keeps an idempotency key at least 24 hours. A retry
-/// later than that is a new request.
-const INTERACTIONS_KEPT_MS: u64 = 24 * 60 * 60 * 1000;
+/// **How often a host lets go of what readers who left leave** (ADR-0460).
+const LET_GO_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How many outcomes that are not known are asked after at once.
+const SETTLED_AT_ONCE: usize = 16;
+
+/// **How many answers of queries are kept, and how many bytes of them**
+/// (ADR-0460): one for each of the arguments a query was asked with, and a
+/// visitor chooses those. Past it the least recently used are asked for again.
+const ANSWERS_AT_MOST: pw_resource::Most = pw_resource::Most {
+    entries: 16_384,
+    bytes: 64 << 20,
+};
+
+/// **How long after its last use a private answer is kept for a session that
+/// has no page and sent no command** (ADR-0460): longer than a page is read
+/// for, and nothing else reads it again.
+const UNCLAIMED_FOR_MS: u64 = 60_000;
 
 /// **A session's partition, as an entry names it** (track `data-path`, the
 /// integrator's ruling of 2026-11-02): the session's handle
@@ -1715,6 +1885,52 @@ struct Turns {
     served: std::sync::Condvar,
 }
 
+/// A command whose outcome is not known ([`Server::settle_outcomes`]).
+struct Unsettled {
+    /// Its reservation, which keeps it from running again.
+    outcome: String,
+    session: String,
+    /// The key its commit records it by.
+    record: String,
+    /// Whether no run of it here can have committed: only its record, which
+    /// another host's commit may have written, could not be read. Otherwise
+    /// it was sent to its commit, and has no answer.
+    kept_nothing: bool,
+}
+
+/// A session's command under way ([`Server::visiting`]).
+struct Visiting<'a> {
+    server: &'a Server,
+    session: String,
+}
+
+impl Drop for Visiting<'_> {
+    fn drop(&mut self) {
+        // Counted first, and then held against letting go.
+        let bytes = self.server.kept_of(&self.session);
+        let mut visits = self.server.visits.lock().expect("visits");
+        visits.end(&self.session, std::time::Instant::now(), bytes);
+    }
+}
+
+/// A materialization being made ([`Server::regenerate_kept`]), a panic included.
+struct Making<'a> {
+    server: &'a Server,
+    name: materializations::Name,
+}
+
+impl Drop for Making<'_> {
+    fn drop(&mut self) {
+        let entry = self
+            .server
+            .materializer
+            .entry(&Server::key_named(&self.name));
+        let body = entry.map_or(0, |e| e.body.len());
+        let mut kept = self.server.kept.lock().expect("kept");
+        kept.made(&self.name, body);
+    }
+}
+
 /// A turn being served; the next is served when it ends, a panic included.
 struct Turn<'a>(&'a Turns);
 
@@ -1817,6 +2033,18 @@ impl Turns {
             tickets = self.served.wait(tickets).expect("tickets");
         }
         Ok(Turn(self))
+    }
+
+    /// This caller's turn where nobody has it or waits for it, and none
+    /// otherwise.
+    fn lock_now(&self) -> Option<Turn<'_>> {
+        let mut tickets = self.tickets.lock().expect("tickets");
+        let is_free = tickets.0 == tickets.1;
+        if is_free {
+            tickets.0 += 1;
+        }
+        drop(tickets);
+        is_free.then(|| Turn(self))
     }
 }
 
@@ -2525,7 +2753,7 @@ impl Server {
             store,
             clock,
             materializer,
-            kept: Mutex::new(BTreeMap::new()),
+            kept: Mutex::new(materializations::Kept::new(materializations::AT_MOST)),
             made: Mutex::new(Vec::new()),
             graph,
             applied: Mutex::new(BTreeMap::new()),
@@ -2566,6 +2794,7 @@ impl Server {
             pages: Mutex::new(BTreeMap::new()),
             answers: Mutex::new(BTreeMap::new()),
             telling: Mutex::new(Vec::new()),
+            rereading: Mutex::default(),
             #[cfg(test)]
             telling_delay: Mutex::new(std::time::Duration::ZERO),
             #[cfg(test)]
@@ -2620,7 +2849,11 @@ impl Server {
             speculations,
             plan,
             plans,
-            queries: pw_resource::Resources::caching(query_clock.clone()),
+            queries: pw_resource::Resources::bounded(
+                query_clock.clone(),
+                ANSWERS_AT_MOST,
+                |answer: &Arc<Val>| materializations::weight(answer),
+            ),
             query_clock: (
                 query_clock,
                 std::time::Instant::now(),
@@ -2629,7 +2862,10 @@ impl Server {
             parallel: std::sync::atomic::AtomicU64::new(0),
             calls: Arc::default(),
             commands: pw_resource::Resources::new(pw_resource::Clock::new()),
+            visits: Mutex::new(visits::Visits::new(visits::AT_MOST)),
             interactions: Mutex::new(BTreeMap::new()),
+            unsettled: Mutex::default(),
+            records: Mutex::default(),
             epoch: wall_millis(),
             zones: Arc::new(pw_time::Database::system()),
             held: Mutex::new(std::collections::HashMap::new()),
@@ -3972,7 +4208,7 @@ impl Server {
                 sent,
                 answer: &answer,
                 at_ms: now,
-                forget_before_ms: now.saturating_sub(INTERACTIONS_KEPT_MS),
+                forget_before_ms: now.saturating_sub(records::KEPT_MS),
             });
             #[cfg(test)]
             if let Some(hook) = self.before_commit.lock().expect("before commit").take() {
@@ -4252,7 +4488,7 @@ impl Server {
             sent,
             answer: &kept,
             at_ms: now,
-            forget_before_ms: now.saturating_sub(INTERACTIONS_KEPT_MS),
+            forget_before_ms: now.saturating_sub(records::KEPT_MS),
         });
         match self.commit_staged(
             &mut *empty,
@@ -4757,11 +4993,11 @@ impl Server {
     /// runs. The outer error is a malformed request (the arguments); the inner
     /// one is a command that ran and did not commit.
     ///
-    /// An idempotent command (its contract's `idempotent_by`, ADR-0121) runs
-    /// at most once per `interaction`: a retried request gets the first
-    /// request's outcome, and nothing runs again. Without an interaction it is
-    /// refused before anything runs, and so is an interaction sent again with
-    /// other arguments.
+    /// A command runs at most once per `interaction` (ADR-0121, ADR-0460): a
+    /// retried request gets the first request's outcome, and nothing runs again.
+    /// An interaction sent again with other arguments is refused before anything
+    /// runs, and so is an idempotent command (its contract's `idempotent_by`)
+    /// without one. Any other runs each time it comes without one.
     #[cfg(test)]
     fn command_json(
         &self,
@@ -4900,13 +5136,18 @@ impl Server {
             return Err("Identity lifecycle has no checked transition proof".into());
         }
         let (export, args) = self.command_arguments(component_id, json)?;
+        // What this leaves in memory is let go of once its session has been
+        // idle for long enough, and not before it is answered (ADR-0460).
+        let _visiting = self.visiting(session);
         // With the predicate `requires` refused it by, where one did
         // (ADR-0302): taken on the thread that ran it, as it ends, so it is
         // kept with the interaction.
         let answered = |run: Result<CommandOutcome, String>| {
             let mut answered = match run {
                 Ok(CommandOutcome::Answered(answered)) => answered,
-                Ok(CommandOutcome::Uncertain(why)) => return Err(why),
+                Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => {
+                    return Err(why);
+                }
                 Ok(CommandOutcome::NotCurrent) => {
                     return Err("unexpected scheduled disposition on a browser command".into());
                 }
@@ -4924,15 +5165,22 @@ impl Server {
             }
             Ok::<_, String>(answered)
         };
-        let Some(key_type) = &export.idempotent_by else {
-            return answered(self.command_recorded_for(
-                component_id,
-                session,
-                &args,
-                interaction,
-                None,
-                None,
-            ));
+        // **A press is run once, whatever its command declares** (ADR-0460): its
+        // page sends it again where no answer came, and cannot tell whether it
+        // ran. What no page sent, it names no interaction, and runs as written.
+        let key_type = match (&export.idempotent_by, interaction) {
+            (Some(key_type), _) => key_type.as_str(),
+            (None, Some(_)) => "its press",
+            (None, None) => {
+                return answered(self.command_recorded_for(
+                    component_id,
+                    session,
+                    &args,
+                    interaction,
+                    None,
+                    None,
+                ));
+            }
         };
         let id = Self::command_interaction(component_id, key_type, interaction)?;
         let (key, cache_key, sent) = self.receipt_keys(session, component_id, id, json);
@@ -4992,9 +5240,19 @@ impl Server {
         let outcome = self
             .commands
             .try_command_result(&cache_key, || {
-                answered(self.command_serialized(component_id, session, &args, id, (&key, &sent)))
-                    .map(|answer| answer.kept())
-                    .map_err(|_| pw_resource::CommandError::OutcomeUnknown)
+                let run = self.command_serialized(component_id, session, &args, id, (&key, &sent));
+                let kept_nothing = matches!(run, Ok(CommandOutcome::Unread(_)));
+                answered(run).map(|answer| answer.kept()).map_err(|_| {
+                    let unsettled = Unsettled {
+                        outcome: cache_key.clone(),
+                        session: session.to_string(),
+                        record: key.clone(),
+                        kept_nothing,
+                    };
+                    let mut all = self.unsettled.lock().expect("unsettled");
+                    all.push_back(unsettled);
+                    pw_resource::CommandError::OutcomeUnknown
+                })
             })
             .map_err(|e| format!("interaction `{id}`'s outcome is unknown: {e:?}"))?;
         Answered::from_kept(&outcome)
@@ -5047,7 +5305,13 @@ impl Server {
             if let Some(recorded) = self.recorded_elsewhere(record) {
                 self.refresh_recorded(session);
                 let _ = identity::take_refusal();
-                return Ok(recorded);
+                // The runs before this one kept nothing: they conflicted.
+                let may_have_committed = matches!(run, Ok(CommandOutcome::Uncertain(_)));
+                return Ok(match recorded {
+                    Err(why) if may_have_committed => CommandOutcome::Uncertain(why),
+                    Err(why) => CommandOutcome::Unread(why),
+                    Ok(answer) => CommandOutcome::Answered(answer),
+                });
             }
             let last = attempt == pw_table_postgres::ATTEMPTS || std::time::Instant::now() >= until;
             if !conflicted || last {
@@ -5065,17 +5329,15 @@ impl Server {
     }
 
     /// **What the interaction's record answers**, where one holds it for this
-    /// very request; unknown where the records cannot be read.
-    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<CommandOutcome> {
-        let decoded = match self.recalled_interaction(key) {
-            Ok(Some((first, answer))) if first == sent => Answered::from_browser_receipt(&answer),
-            Ok(_) => return None,
-            Err(why) => Err(why),
-        };
-        Some(match decoded {
-            Ok(answer) => CommandOutcome::Answered(answer),
-            Err(why) => CommandOutcome::Uncertain(why),
-        })
+    /// very request; why not, where the records cannot be read.
+    fn recorded_elsewhere(&self, (key, sent): (&str, &str)) -> Option<Result<Answered, String>> {
+        match self.recalled_interaction(key) {
+            Ok(Some((first, answer))) if first == sent => {
+                Some(Answered::from_browser_receipt(&answer))
+            }
+            Ok(_) => None,
+            Err(why) => Some(Err(why)),
+        }
     }
 
     fn receipt_keys(
@@ -5088,7 +5350,8 @@ impl Server {
         let principals = self.identity.principals();
         // TRACK SEAM (data-path): the session's digests, never the session
         // (the integrator's ruling of 2026-11-02): the record keeps the key
-        // and what was sent a day, where a database reader reads them.
+        // a day, where a database reader reads it, and of what was sent a
+        // digest (ADR-0460).
         // What the platform runs of a payment is of the payment, which its
         // session names, whoever it is of by now (ADR-0453): paid as a guest
         // and heard again once they signed in, it is the same outcome.
@@ -5101,22 +5364,24 @@ impl Server {
         let key = identity::interaction_key(session, component, id);
         let cache = format!("receipt-v1:{digest}\u{1f}{component}\u{1f}{id}");
         let sent = serde_json::json!({"v":1,"reader":reader,"args":args}).to_string();
+        let sent = records::sent_digest(&key, &sent);
         (key, cache, sent)
     }
 
     /// **An interaction's committed record** (ADR-0325), kept a day on the
-    /// host's clock: the arguments it was sent with and its answer, from the
+    /// host's clock: the digest of what it was sent with, and its answer, from the
     /// data layer that keeps it beside its writes, or the host's
     /// materializer. One older is a new request's, pruned or not.
     fn recalled_interaction(&self, key: &str) -> Result<Option<(String, String)>, String> {
         let since = u64::try_from(self.now())
             .unwrap_or_default()
-            .saturating_sub(INTERACTIONS_KEPT_MS);
-        if self.data.keeps_interactions() {
-            self.data.recalled(key, since)
+            .saturating_sub(records::KEPT_MS);
+        let kept = if self.data.keeps_interactions() {
+            self.data.recalled(key, since)?
         } else {
-            self.materializer.recalled(key, since)
-        }
+            self.materializer.recalled(key, since)?
+        };
+        Ok(kept.map(|(sent, answer)| (records::as_digest(key, sent), answer)))
     }
 
     /// **Whether a dropped command is armed for `session`** (ADR-0175,
@@ -5256,7 +5521,12 @@ impl Server {
     fn forget_idle_subscribers(&self) {
         let (documents, forgotten) = {
             let mut queue = self.pending.lock().expect("pending");
-            forget_idle(&mut queue, std::time::Instant::now())
+            let now = std::time::Instant::now();
+            let (mut documents, mut forgotten) = forget_idle(&mut queue, now);
+            let past = forget_past(&mut queue, now, self.connections.at_most());
+            documents.extend(past.0);
+            forgotten.extend(past.1);
+            (documents, forgotten)
         };
         // What each forgotten document showed and read (ADR-0161), each in
         // its own hold: `read_keyed` takes `keyed` before `shown`.
@@ -5290,36 +5560,207 @@ impl Server {
                 answers.remove(doc);
             }
         }
-        for session in forgotten {
-            self.applied
-                .lock()
-                .expect("applied")
-                .retain(|(cookie, _), _| *cookie != session);
-            self.materializer.evict(&self.cart_key(&session));
-            // And the query values kept for it alone (ADR-0127): a private
-            // entry's key begins with its session.
-            let mine = |k: &str| private_entry_belongs_to(k, &session);
-            self.queries.evict_where(|k| mine(&k.key));
-            // And its interactions: a forgotten session's retry runs again,
-            // which is the bound's stated cost (ADR-0121).
+        // Unless its commands are kept for its page to ask for again
+        // (ADR-0460): it goes with them then.
+        let visits = self.visits.lock().expect("visits");
+        let forgotten: std::collections::BTreeSet<String> = (forgotten.into_iter())
+            .filter(|session| !visits.holds(session))
+            .collect();
+        self.forget_views(visits, &forgotten);
+    }
+
+    /// **What was kept to show `sessions` their pages, let go of**: none of
+    /// them has one open. What a command of one would write to is, before
+    /// `visits` is, so that none begins meanwhile. The rest is read again
+    /// where it is asked for, and may take a while to find.
+    fn forget_views(
+        &self,
+        visits: std::sync::MutexGuard<'_, visits::Visits>,
+        sessions: &std::collections::BTreeSet<String>,
+    ) {
+        if sessions.is_empty() {
+            return;
+        }
+        self.applied
+            .lock()
+            .expect("applied")
+            .retain(|(cookie, _), _| !sessions.contains(cookie));
+        // And the versions its speculated values were sent at (ADR-0222).
+        self.speculated_versions
+            .lock()
+            .expect("speculated versions")
+            .retain(|(s, ..), _| !sessions.contains(s));
+        drop(visits);
+        if self.session_entry() {
+            for session in sessions {
+                self.materializer.evict(&self.cart_key(session));
+            }
+        }
+        // And the query values kept for them alone (ADR-0127): a private
+        // entry's key begins with its session.
+        let mine = private_entries_of(sessions);
+        self.queries.evict_where(|k| mine(&k.key));
+        // And what its kept values held until (ADR-0304).
+        self.held.lock().expect("held").retain(|k, _| !mine(&k.key));
+    }
+
+    /// **What `sessions`' commands left, let go of** (ADR-0460). A command
+    /// sent again after this is answered by the record its commit wrote
+    /// (ADR-0325). One that committed nothing has none, and runs again, which
+    /// is the bound's stated cost (ADR-0121).
+    fn forget_commands(&self, sessions: &[String]) {
+        for session in sessions {
             let keys = self
                 .interactions
                 .lock()
                 .expect("interactions")
-                .remove(&session)
+                .remove(session)
                 .unwrap_or_default();
             for (key, _) in keys {
                 self.commands.forget_command(&key);
             }
-            // And what its kept values held until (ADR-0304).
-            self.held.lock().expect("held").retain(|k, _| !mine(&k.key));
-            // And its commands' order (ADR-0305).
-            self.order.forget(&session);
-            // And the versions its speculated values were sent at (ADR-0222).
-            self.speculated_versions
-                .lock()
-                .expect("speculated versions")
-                .retain(|(s, ..), _| *s != session);
+            // And their order (ADR-0305).
+            self.order.forget(session);
+        }
+    }
+
+    /// **`session` has a command under way, until what is answered here is
+    /// dropped** (ADR-0460): until then nothing of its commands is let go of.
+    fn visiting(&self, session: &str) -> Visiting<'_> {
+        let mut visits = self.visits.lock().expect("visits");
+        visits.begin(session, std::time::Instant::now());
+        Visiting {
+            server: self,
+            session: session.to_string(),
+        }
+    }
+
+    /// How many bytes `session`'s commands leave here, near enough: what is
+    /// kept of each beside its texts is counted as 256.
+    fn kept_of(&self, session: &str) -> usize {
+        let held = self.interactions.lock().expect("interactions");
+        let outcomes = held.get(session).into_iter().flatten().map(|(key, sent)| {
+            let answer = match self.commands.command_result(key) {
+                Some(Ok(answer)) => answer.len(),
+                _ => 0,
+            };
+            2 * key.len() + sent.len() + answer + 256
+        });
+        session.len() + outcomes.sum::<usize>() + self.order.kept(session) * 256
+    }
+
+    /// **The sessions whose commands are kept no longer, let go of**
+    /// (ADR-0460): those idle for long enough, and the oldest where more is
+    /// kept than may be. Held against a command beginning meanwhile, so that
+    /// none has what it left let go of under it.
+    fn let_go_of_commands(&self, now: std::time::Instant) {
+        let open: std::collections::BTreeSet<String> = {
+            let queue = self.pending.lock().expect("pending");
+            queue.keys().map(|(session, _)| session.clone()).collect()
+        };
+        let mut visits = self.visits.lock().expect("visits");
+        let gone = visits.let_go(now, |session| open.contains(session));
+        self.forget_commands(&gone);
+        // What a page that is open is shown by stays, as long as it is.
+        let closed: std::collections::BTreeSet<String> =
+            gone.into_iter().filter(|s| !open.contains(s)).collect();
+        self.forget_views(visits, &closed);
+    }
+
+    /// **What the host keeps of readers who left, let go of**, whether or not
+    /// another comes (ADR-0460).
+    fn let_go_of_readers(&self) {
+        self.forget_idle_subscribers();
+        self.let_go_of_commands(std::time::Instant::now());
+        self.settle_outcomes();
+        self.let_go_of_answers();
+        self.see_to_records();
+    }
+
+    /// **The outcomes that were not known, and have a record** (ADR-0460): it
+    /// is what a command sent again is answered by, whoever keeps what in
+    /// memory, so its reservation is let go of.
+    ///
+    /// One with no record is kept, for as long as the host runs, where it was
+    /// sent to its commit. That may be under way in the database still, and to
+    /// let go of it could run the command twice.
+    ///
+    /// **Where no run of it here can have committed**, that its records are
+    /// read and hold none of it is enough. Another host may be running the same
+    /// press, and commit it after this. So may it where this host never had the
+    /// press at all: sent here again, it finds that commit's record, or its own
+    /// commit does, as each writes one under the interaction's one key. It may
+    /// be answered an error that its command declares, by what that commit left
+    /// (ADR-0397): told wrongly then, and not done twice.
+    fn settle_outcomes(&self) {
+        let waiting = self.unsettled.lock().expect("unsettled").len();
+        for _ in 0..waiting.min(SETTLED_AT_ONCE) {
+            let next = self.unsettled.lock().expect("unsettled").pop_front();
+            let Some(one) = next else { return };
+            let recorded = self.recalled_interaction(&one.record);
+            let is_known = match &recorded {
+                Ok(Some(_)) => true,
+                Ok(None) => one.kept_nothing,
+                Err(_) => false,
+            };
+            if is_known {
+                // Not while its session sends one: that may have looked for the
+                // record before there was any, and be about to run. One that
+                // begins after this finds it.
+                let visits = self.visits.lock().expect("visits");
+                if !visits.is_under_way(&one.session) {
+                    self.commands.settle_command(&one.outcome);
+                    // Nor is it known as one this host holds: its page is
+                    // answered by the record too (`Server::kept_answer`).
+                    let mut held = self.interactions.lock().expect("interactions");
+                    if let Some(queue) = held.get_mut(&one.session) {
+                        queue.retain(|(key, _)| *key != one.outcome);
+                    }
+                    continue;
+                }
+            }
+            // Behind the others, which are asked after next.
+            let mut all = self.unsettled.lock().expect("unsettled");
+            all.push_back(one);
+            if recorded.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// **The private answers of sessions the host holds nothing else of**
+    /// (ADR-0460): one that asked for a page it was not given, or read without
+    /// one, is in no table that says when it left. And the instant each value
+    /// held until (ADR-0304), once its value is gone.
+    fn let_go_of_answers(&self) {
+        let mut here: std::collections::BTreeSet<String> = {
+            let queue = self.pending.lock().expect("pending");
+            queue.keys().map(|(session, _)| session.clone()).collect()
+        };
+        here.extend(self.visits.lock().expect("visits").sessions());
+        let theirs = private_entries_of(&here);
+        self.sync_query_clock();
+        // A public answer's key is its arguments, as JSON, and begins with
+        // no session.
+        self.queries.forget_unused(UNCLAIMED_FOR_MS, |k| {
+            k.key.starts_with("session=") && !theirs(&k.key)
+        });
+        // An instant is noted within its read, so what is not kept, read or
+        // asked for here has none to come.
+        let mut held = self.held.lock().expect("held");
+        held.retain(|key, _| self.queries.is_kept(key));
+    }
+
+    fn let_go_as_time_passes(&self) {
+        let mut last = std::time::Instant::now();
+        while !self.connections.is_stopping() {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            // Which may be past its most before the rest is looked for.
+            self.let_go_of_kept();
+            if last.elapsed() >= LET_GO_EVERY {
+                self.let_go_of_readers();
+                last = std::time::Instant::now();
+            }
         }
     }
 
@@ -5676,7 +6117,7 @@ impl Server {
             Ok(CommandOutcome::Answered(answer)) => answer
                 .why
                 .unwrap_or_else(|| "scheduled answer was refused".into()),
-            Err(why) | Ok(CommandOutcome::Uncertain(why)) => why,
+            Err(why) | Ok(CommandOutcome::Uncertain(why) | CommandOutcome::Unread(why)) => why,
         };
         let failures = run.attempts.saturating_add(1);
         let terminal = run.attempts >= schedules::RETRIES;
@@ -5747,7 +6188,7 @@ impl Server {
         }
         let interaction = format!("schedule-{}", run.id);
         let key = identity::interaction_key(session, &run.command, &interaction);
-        let sent = serde_json::Value::Array(json).to_string();
+        let sent = records::sent_digest(&key, &serde_json::Value::Array(json).to_string());
         // One evaluator/commit core; no browser memoization/session history for Clock.
         let result = self.command_recorded_for(
             &run.command,
@@ -5845,6 +6286,11 @@ impl Server {
     /// and the session's documents are read again and sent what changed, as
     /// where a commit finds a record. Its caller does not hold the session's
     /// one change at a time. A layer in memory has no other host.
+    ///
+    /// **The answer is known, and waits for no other press of the session**
+    /// (ADR-0460): where one has its turn, the documents are read once that one
+    /// has ended, by whoever tells next: its own connection once it has
+    /// answered, or the listener to the other hosts, each [`hosts::WAIT_MS`].
     fn refresh_recorded(&self, session: &str) {
         let Some(tail) = self.data.tail() else {
             return;
@@ -5854,10 +6300,34 @@ impl Server {
             production::log("the other hosts' commits were not read", &why);
         }
         let session_lock = self.one_at_a_time(session);
-        let _one = session_lock
-            .lock()
-            .expect("one change of a session at a time");
-        self.refresh_uncertain_browser(session, &[], &[]);
+        if let Some(_one) = session_lock.lock_now() {
+            self.refresh_uncertain_browser(session, &[], &[]);
+            return;
+        }
+        let mut owed = self.rereading.lock().expect("rereading");
+        owed.insert(session.to_string());
+    }
+
+    /// The readings that [`Server::refresh_recorded`] left owed, each in its
+    /// session's turn. One whose turn is still taken stays owed: no other
+    /// session's telling waits for it.
+    fn reread_owed(&self) {
+        let owed = std::mem::take(&mut *self.rereading.lock().expect("rereading"));
+        for session in owed {
+            let session_lock = self.one_at_a_time(&session);
+            if let Some(_one) = session_lock.lock_now() {
+                self.refresh_uncertain_browser(&session, &[], &[]);
+                continue;
+            }
+            let mut owed = self.rereading.lock().expect("rereading");
+            owed.insert(session);
+        }
+    }
+
+    /// Whether anything waits to be told ([`Server::tell_waiting`]).
+    fn has_to_tell(&self) -> bool {
+        !self.telling.lock().expect("telling").is_empty()
+            || !self.rereading.lock().expect("rereading").is_empty()
     }
 
     /// TRACK SEAM (second-host): **its pages numbered from `first_page`**,
@@ -6339,9 +6809,62 @@ impl Server {
     /// The materializer's key for `path`'s entry at `args`, each by its text
     /// in a key (ADR-0277).
     fn kept_key(path: &str, args: &[Val]) -> EntryKey {
-        let texts: Vec<String> = args.iter().map(materializations::key_text).collect();
+        Self::key_named(&Self::kept_name(path, args))
+    }
+
+    fn kept_name(path: &str, args: &[Val]) -> materializations::Name {
+        let texts = args.iter().map(materializations::key_text).collect();
+        (path.to_string(), texts)
+    }
+
+    fn key_named((path, texts): &materializations::Name) -> EntryKey {
         let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
         EntryKey::new(path, &texts)
+    }
+
+    /// `name` is being made with `args`, until what is answered here is dropped:
+    /// until then it is not let go of (ADR-0460).
+    fn making(&self, name: materializations::Name, args: &[Val]) -> Making<'_> {
+        self.kept.lock().expect("kept").making(&name, args);
+        Making { server: self, name }
+    }
+
+    /// **The materializations kept past the most, let go of** (ADR-0460): the
+    /// least recently used that no open page reads, each made again where it
+    /// is asked for.
+    ///
+    /// Never from within a reading, which may hold the tables this asks.
+    fn let_go_of_kept(&self) {
+        let before = {
+            let kept = self.kept.lock().expect("kept");
+            if !kept.is_full() {
+                return;
+            }
+            kept.uses()
+        };
+        // Read after `before`: a page that comes meanwhile uses what it reads
+        // after it.
+        let open: Vec<Doc> = {
+            let queue = self.pending.lock().expect("pending");
+            queue.keys().cloned().collect()
+        };
+        let mut read = std::collections::BTreeSet::new();
+        for doc in open {
+            let plan = self.plan_of(&self.page_of(&doc));
+            for b in plan["bindings"].as_array().into_iter().flatten() {
+                let path = b["resource"].as_str().unwrap_or_default();
+                if self.derives(path)
+                    && let Ok(args) = self.args_of(plan, &doc.0, Some(doc.1), b, &Keys::Shown)
+                {
+                    read.insert(Self::kept_name(path, &args));
+                }
+            }
+        }
+        // Held until each is gone from both, so that none is made meanwhile.
+        let mut kept = self.kept.lock().expect("kept");
+        for name in kept.let_go(before, |name| read.contains(name)) {
+            self.materializer.evict(&Self::key_named(&name));
+        }
     }
 
     /// **A materialization's value** (ADR-0277): its entry, current; made
@@ -6353,10 +6876,14 @@ impl Server {
     }
 
     fn materialized_open(&self, path: &str, args: &[Val]) -> Result<Val, String> {
-        let key = Self::kept_key(path, args);
+        let name = Self::kept_name(path, args);
+        let key = Self::key_named(&name);
+        self.kept.lock().expect("kept").used(&name);
         if let pw_materialize::Read::Fresh(body) = self.materializer.read(&key) {
             return materializations::decode_text(&body);
         }
+        // Until it is read, too.
+        let _making = self.making(name, args);
         self.regenerate_kept(path, args, None);
         match self.materializer.read(&key) {
             pw_materialize::Read::Fresh(body) | pw_materialize::Read::LastKnownGood(body) => {
@@ -6377,12 +6904,9 @@ impl Server {
         args: &[Val],
         because: Option<i64>,
     ) -> pw_materialize::Regenerated {
-        let key = Self::kept_key(path, args);
-        let texts: Vec<String> = args.iter().map(materializations::key_text).collect();
-        self.kept
-            .lock()
-            .expect("kept")
-            .insert((path.to_string(), texts), args.to_vec());
+        let name = Self::kept_name(path, args);
+        let key = Self::key_named(&name);
+        let _making = self.making(name, args);
         self.clock.advance(1);
         self.materializer.regenerate(&key, because, || {
             // A test's fault for the materialization (ADR-0277), by its path,
@@ -6641,6 +7165,8 @@ impl Server {
         // And each document that reads an entry made again (ADR-0277).
         let made = std::mem::take(&mut *self.made.lock().expect("made"));
         self.tell_kept(&made);
+        // Last, one after another: a slow one keeps no other session waiting.
+        self.reread_owed();
     }
 
     /// **`other`'s open documents read again and sent what changed**
@@ -7372,12 +7898,14 @@ impl Server {
 
     /// The lock a session's one change at a time holds (ADR-0172).
     fn one_at_a_time(&self, session: &str) -> Arc<Turns> {
-        self.sessions
-            .lock()
-            .expect("sessions")
-            .entry(session.to_string())
-            .or_default()
-            .clone()
+        let mut held = self.sessions.lock().expect("sessions");
+        held.retain(|_, turns| turns.strong_count() != 0);
+        if let Some(turns) = held.get(session).and_then(std::sync::Weak::upgrade) {
+            return turns;
+        }
+        let turns = Arc::new(Turns::default());
+        held.insert(session.to_string(), Arc::downgrade(&turns));
+        turns
     }
 
     /// Consume committed events and regenerate what they invalidate, as the
@@ -7656,6 +8184,7 @@ impl Server {
             // two batches, and a command committed in between gave the frame
             // a value later than its version.
             let now = Arc::new(now);
+            let shows = now.weight();
             // **Derived outside the table** (ADR-0296): against what the
             // document shows, read in a moment of its own, and pushed only
             // if the document still shows it; else derived again. Until
@@ -7711,6 +8240,9 @@ impl Server {
                 let (patches, speculated) = match (derived, &current) {
                     (Some(Ok(patches)), Some(was)) => {
                         let speculated = self.speculated_frames(&doc, &page, was, &now, &applied, owed);
+                        if let Some(waiting) = queue.get_mut(&doc) {
+                            waiting.shows = shows;
+                        }
                         shown.insert(doc.clone(), now.clone());
                         (patches, speculated)
                     }
@@ -8289,7 +8821,14 @@ impl Server {
             // One binding for the whole render, including retries and the last
             // serialized attempt. Regeneration must never rebind an old document.
             let served = (|| {
-                for _ in 1..DOCUMENT_ATTEMPTS {
+                for attempt in 1..=DOCUMENT_ATTEMPTS {
+                    // The last of these is read in the session's turn, as a
+                    // keyed read's last is (ADR-0224): what reaches a session
+                    // reaches it in its turn, so nothing does meanwhile, and
+                    // no other session waits (ADR-0460).
+                    let turn = (attempt == DOCUMENT_ATTEMPTS).then(|| self.one_at_a_time(session));
+                    let _one = (turn.as_ref())
+                        .map(|turn| turn.lock().expect("one change of a session at a time"));
                     let pushed = self.subscribed_for(&doc, &reader);
                     let read = self.render_document(&doc, settled)?;
                     let mut queue = self.pending.lock().expect("pending");
@@ -8299,9 +8838,11 @@ impl Server {
                         return Ok(served);
                     }
                 }
-                // The last attempt is read inside the table, as every document
-                // was before: nothing can reach the session between the read and
-                // the install, so a page is always served.
+                // But for a menu that every page of it is sent at once
+                // (ADR-0178), in no session's turn. Where one came each time,
+                // the document is read inside the table, as every document was
+                // before: nothing can reach the session between the read and the
+                // install, so a page is always served.
                 let mut queue = self.pending.lock().expect("pending");
                 let _held = self.held("a document's last attempt, read in the table");
                 let read = self.render_document(&doc, settled)?;
@@ -8427,6 +8968,12 @@ impl Server {
         // read includes it.
         waiting.frames.clear();
         waiting.behind = false;
+        waiting.served = true;
+        waiting.shows = shown.weight();
+        // As its address says them, of which a request may hold 32 KiB.
+        waiting.named = (self.params.lock().expect("params").get(doc)).map_or(0, |all| {
+            all.iter().map(|(k, v)| 96 + k.len() + v.len()).sum()
+        });
         waiting.seen = Subscriber::asked_at();
         // What it speculates on, as it was read (ADR-0222).
         let entries = self.speculated_entries(doc, &self.page_of(doc), &shown);
@@ -9512,6 +10059,7 @@ impl Server {
             .get(&(session.to_string(), self.identity.principals().receipt_reader(session).to_string()))
             .map(|q| q.iter().cloned().collect()).unwrap_or_default();
         let now = Arc::new(now);
+        let shows = now.weight();
         // **Derived outside the table** (ADR-0296), as a telling is: against
         // what the document shows, read in a moment of its own, and applied
         // only if it still shows it; the last attempt is derived inside.
@@ -9578,6 +10126,7 @@ impl Server {
             "read {binding} #{seq} applied {} ms after it was asked, its value read in {fetched_ms} ms, attempt {attempt}",
             begun.elapsed().as_millis()
         ));
+        waiting.shows = shows;
         waiting.push(StreamFrame::ResourceChanged {
             protocol: CURRENT,
             entry: entry.clone(),
@@ -10637,6 +11186,26 @@ fn private_entry_belongs_to(key: &str, session: &str) -> bool {
         && field == format!("session={session}")
 }
 
+/// [`private_entry_belongs_to`] any of `sessions`, each key read once however
+/// many they are.
+fn private_entries_of(sessions: &std::collections::BTreeSet<String>) -> impl Fn(&str) -> bool {
+    let by_partition: BTreeMap<String, &String> = (sessions.iter())
+        .map(|s| (identity::session_field(identity::PARTITION_DOMAIN, s), s))
+        .collect();
+    move |key| {
+        let field = key.split('\u{1f}').next().unwrap_or_default();
+        let session = match field.strip_prefix("session=v2:") {
+            Some(partition) => by_partition
+                .get(partition.split(':').next().unwrap_or_default())
+                .copied(),
+            None => field
+                .strip_prefix("session=")
+                .and_then(|session| sessions.get(session)),
+        };
+        session.is_some_and(|session| private_entry_belongs_to(key, session))
+    }
+}
+
 fn entry_is_private(policy: &serde_json::Value) -> bool {
     policy["cache"] == "private" || policy["privacy"] != "public"
 }
@@ -11539,6 +12108,7 @@ fn main() {
             Ok(mut s) => {
                 s.production = !deployment.development;
                 s.connections = Arc::new(connections::Connections::new(connections));
+                s.order = order::Order::default().among(connections);
                 Arc::new(s)
             }
             Err(e) => {
@@ -11674,6 +12244,11 @@ fn main() {
     {
         let server = server.clone();
         std::thread::spawn(move || server.run_when_due());
+    }
+    // **What readers who left leave, let go of** (ADR-0460).
+    {
+        let server = server.clone();
+        std::thread::spawn(move || server.let_go_as_time_passes());
     }
     // **Every other host's commits, told to this host's pages** (ADR-0369,
     // track `second-host`), where its data layer's database is shared.
@@ -12038,7 +12613,7 @@ fn handle(server: &Server, stream: TcpStream) {
             // carries its context's cookie, so the session's own.
             let session = conn.answered_for();
             let _idle = Idle::listed(server, &conn, &session);
-            if !server.telling.lock().expect("telling").is_empty() {
+            if server.has_to_tell() {
                 scope.spawn(|| server.tell_waiting());
             }
             // **A drop armed between this answer and its listing** (ADR-0175,
@@ -12124,6 +12699,18 @@ fn session_changed(stream: &mut Conn, session: &str, fresh: bool) {
         session,
         fresh,
         r#"{"refused":"session-changed","outcome":"unknown","says":"Your session changed. Reload the page."}"#,
+    );
+}
+
+/// The same, once the command has run: its reader is told to look before they
+/// press again, since that would be another press (ADR-0460).
+fn session_changed_since(stream: &mut Conn, session: &str, fresh: bool) {
+    respond_json(
+        stream,
+        403,
+        session,
+        fresh,
+        r#"{"refused":"session-changed","outcome":"unknown","says":"Your session changed. Reload the page. Look before trying again."}"#,
     );
 }
 
@@ -12318,6 +12905,12 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             return;
         }
     };
+    // **No GET has a body here, nor a HEAD** (ADR-0460): one that says so is not
+    // waited for, and its connection is closed.
+    if method == "GET" && length > 0 {
+        respond_no_one(&mut stream, 400, b"a GET has no body here");
+        return;
+    }
     // What a production deployment does not serve it answers for no session
     // (ADR-0396), and says that it serves to whoever watches it.
     if server.production && !production::serves(server, method, route) {
@@ -12530,6 +13123,16 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             }) =>
         {
             let id = &route["/command/".len()..];
+            // **As many commands are under way as may be** (ADR-0460), of its
+            // session and of all: from here on this one may wait, for its
+            // session's row, the one before it, its session's turn or the
+            // tables', and it is run though its client hangs up. One past them
+            // surely did not run, and its page sends it again after a pause.
+            let Some(_under_way) = server.order.under_way(&session) else {
+                let busy = serde_json::json!({ "committed": false, "early": true, "busy": true });
+                respond_json(&mut stream, 409, &session, fresh, &busy.to_string());
+                return;
+            };
             let principals = server.identity.principals();
             let reader_identity = match principals.admit(&session) {
                 Ok(reader) => reader,
@@ -12571,6 +13174,10 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 let checked = server.command_arguments(id, &args).and_then(|(export, _)| {
                     if let Some(key_type) = &export.idempotent_by {
                         Server::command_interaction(id, key_type, interaction.as_deref())?;
+                    } else if interaction.is_some() {
+                        // Kept for its page's order, and so held to the same
+                        // (ADR-0460).
+                        Server::command_interaction(id, "its press", interaction.as_deref())?;
                     }
                     Ok(())
                 });
@@ -12579,6 +13186,12 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                         &serde_json::json!({"committed":false,"error":why}).to_string());
                     return;
                 }
+                // What it leaves is bounded (ADR-0460), and made room for.
+                let is_full = server.visits.lock().expect("visits").is_full();
+                if is_full {
+                    server.let_go_of_commands(std::time::Instant::now());
+                }
+                let _visiting = server.visiting(&session);
                 // Here for the order (ADR-0305), whatever its answer: a command
                 // refused below is answered, and what follows it may run.
                 let arrival = interaction
@@ -12632,13 +13245,20 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                 // answered early, running nothing, where it does not come.
                 if kept.is_none()
                     && let Some(after) = header("pw-after")
-                    && server.order.follow(&session, &after) == order::Turn::Early
+                    && let turn @ (order::Turn::Early | order::Turn::Busy) =
+                        server.order.follow(&session, interaction.as_deref(), &after)
                 {
                     if let Some(arrival) = arrival {
                         arrival.early();
                     }
-                    let early =
+                    // Past as many as may wait it is answered so too (ADR-0460),
+                    // which loses nothing: its page sends it again, once those
+                    // before it are answered and after a pause.
+                    let mut early =
                         serde_json::json!({ "committed": false, "early": true, "after": after });
+                    if turn == order::Turn::Busy {
+                        early["busy"] = true.into();
+                    }
                     respond_json(&mut stream, 409, &session, fresh, &early.to_string());
                     return;
                 }
@@ -12684,7 +13304,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                     return;
                 }
                 if !server.delivery_allowed(&(session.clone(), 0), Some(&reader_identity)) {
-                    session_changed(&mut stream, &session, fresh);
+                    session_changed_since(&mut stream, &session, fresh);
                     return;
                 }
                 // TRACK SEAM (identity): the refusal, where `requires` refused,
@@ -12754,7 +13374,7 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
                             }
                         }
                         if !server.delivery_allowed(&(session.clone(), 0), Some(&reader_identity)) {
-                            session_changed(&mut stream, &session, fresh);
+                            session_changed_since(&mut stream, &session, fresh);
                             return;
                         }
                         if hold_at == Some(HoldAt::Body) {
@@ -13807,6 +14427,8 @@ fn answer_connection(server: &Server, mut stream: Conn, reader: &mut BufReader<T
             let body = serde_json::json!({
                 "calls": calls,
                 "kept": server.queries.stored(),
+                // The records of commands' answers, as last counted (ADR-0460).
+                "records": server.records.lock().expect("records").rows,
                 // The scheduled-commands track: how its runs ended.
                 "runs": {
                     "ran": runs.ran.load(std::sync::atomic::Ordering::SeqCst),
@@ -16423,14 +17045,18 @@ fn command_trace(answered: &Answered) -> Option<TraceEvent> {
 enum CommandOutcome {
     Answered(Answered),
     NotCurrent,
+    /// It was sent to its commit, and may have committed.
     Uncertain(String),
+    /// It kept nothing, and the record that says whether the same press
+    /// committed on another host could not be read.
+    Unread(String),
 }
 #[cfg(test)]
 impl CommandOutcome {
     fn into_answer(self) -> Result<Answered, String> {
         match self {
             Self::Answered(a) => Ok(a),
-            Self::Uncertain(why) => Err(why),
+            Self::Uncertain(why) | Self::Unread(why) => Err(why),
             Self::NotCurrent => Err("unexpected scheduled disposition on a client command".into()),
         }
     }
@@ -19393,13 +20019,17 @@ public query Store(",
         let body = serde_json::json!([shown("cortado"), 1]).to_string();
         let added = posted(&s, &format!("/command/{ADD}"), session, "press-1", &body);
         assert!(added.contains("\"committed\":true"), "{added}");
-        assert_eq!(s.order.follow(session, "press-1"), order::Turn::Run);
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Run);
         let long_ago = std::time::Instant::now() - IDLE - std::time::Duration::from_secs(1);
         for w in s.pending.lock().unwrap().values_mut() {
             w.seen = long_ago;
         }
-        s.forget_idle_subscribers();
-        assert_eq!(s.order.follow(session, "press-1"), order::Turn::Early);
+        // Its page may still send the last again (ADR-0460), and then not.
+        s.let_go_of_readers();
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Run);
+        s.visits.lock().unwrap().age(visits::KEPT_FOR);
+        s.let_go_of_readers();
+        assert_eq!(s.order.follow(session, None, "press-1"), order::Turn::Early);
     }
 
     /// **One that follows a command whose connection closed before it ran
@@ -20838,6 +21468,14 @@ public query Store(",
     // ADR-0401: a connection kept for its next request.
     mod host_stays_up;
     mod keep_alive;
+    // ADR-0460: what it keeps for its readers has an end.
+    mod kept_bounded;
+    // What is kept of each press, and for how long (ADR-0460).
+    mod records_kept;
+    // A press sent again is run once (ADR-0460).
+    mod sent_again;
+    // As many commands under way as may be (ADR-0460).
+    mod under_way;
     // ADR-0409: a page no reader decides is one document.
     mod prerender;
     // ADR-0396: what a production deployment refuses, and what it serves.

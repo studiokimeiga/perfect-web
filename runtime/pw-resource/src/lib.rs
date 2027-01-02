@@ -16,10 +16,13 @@
 //! [`Clock`] is advanced by the test, so every timing property here is exact.
 
 pub mod entry;
+mod kept;
 pub use entry::{
     DeploymentIdentityKey, DevelopmentIdentityKey, EntryIdentity, ExplicitIdentityKey,
     IdentityKeyProvider, Partition, ResourceEntryId, Version,
 };
+pub use kept::Most;
+use kept::{Entry, Kept};
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -279,15 +282,6 @@ impl Manifest {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Entry<V> {
-    value: V,
-    stored_at: Millis,
-    privacy: Privacy,
-    /// Past its freshness whatever the clock says, and kept (ADR-0177).
-    expired: bool,
-}
-
 /// Why a request lost permission to publish a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {
@@ -397,13 +391,35 @@ pub enum CommandError {
 
 type CommandResult = Result<String, CommandError>;
 
+/// **How many events a trace keeps, at least** (ADR-0460): the latest, and
+/// twice as many at most. Every event since the runtime began was kept.
+pub const TRACED: usize = 1024;
+
+/// The latest events of a trace, oldest first.
+pub struct Latest<T>(pub Vec<T>);
+
+impl<T> Default for Latest<T> {
+    fn default() -> Latest<T> {
+        Latest(Vec::new())
+    }
+}
+
+impl<T> Latest<T> {
+    pub fn push(&mut self, event: T) {
+        if self.0.len() >= 2 * TRACED {
+            self.0.drain(..TRACED);
+        }
+        self.0.push(event);
+    }
+}
+
 struct State<V> {
-    cache: HashMap<Key, Entry<V>>,
+    cache: Kept<V>,
     in_flight: HashMap<Key, Arc<Flight<V>>>,
     subscribers: HashMap<Key, usize>,
     /// Reservations and results are kept for this runtime's lifetime.
     applied: HashMap<String, Arc<Completion<CommandResult>>>,
-    trace: Vec<Trace>,
+    trace: Latest<Trace>,
     /// **How many invalidations so far** (NEXT 4c, track `render-merge`):
     /// what a reader of a snapshot takes as its [`Resources::epoch`].
     epoch: u64,
@@ -412,21 +428,19 @@ struct State<V> {
     invalidated: HashMap<String, u64>,
 }
 
-impl<V> Default for State<V> {
-    fn default() -> Self {
+impl<V> State<V> {
+    fn keeping(cache: Kept<V>) -> Self {
         Self {
-            cache: HashMap::new(),
+            cache,
             in_flight: HashMap::new(),
             subscribers: HashMap::new(),
             applied: HashMap::new(),
-            trace: Vec::new(),
+            trace: Latest::default(),
             epoch: 0,
             invalidated: HashMap::new(),
         }
     }
-}
 
-impl<V> State<V> {
     /// `resource` invalidated now: a reader whose snapshot is older reads it
     /// alone ([`Resources::fetch_cancellable_as_of`]).
     fn stamp(&mut self, resource: &str) {
@@ -478,16 +492,23 @@ impl Resources<String> {
 }
 
 impl<V: Clone> Resources<V> {
-    /// A runtime caching values of type `V`.
+    /// A runtime caching values of type `V`, as many as are asked for.
     pub fn caching(clock: Clock) -> Self {
+        Self::bounded(clock, Most::ANY, |_| 0)
+    }
+
+    /// **A runtime that keeps `most` values at most** (ADR-0460), each of as
+    /// many bytes as `weigh` says. Past it the least recently used go, but for
+    /// those being read. One that is gone is asked of its origin again.
+    pub fn bounded(clock: Clock, most: Most, weigh: fn(&V) -> usize) -> Self {
         Self {
-            state: Arc::new(Mutex::new(State::default())),
+            state: Arc::new(Mutex::new(State::keeping(Kept::new(most, weigh)))),
             clock,
         }
     }
 
     pub fn trace(&self) -> Vec<Trace> {
-        self.state.lock().expect("state").trace.clone()
+        self.state.lock().expect("state").trace.0.clone()
     }
 
     pub fn in_flight(&self, key: &Key) -> bool {
@@ -609,6 +630,7 @@ impl<V: Clone> Resources<V> {
                 .filter(|e| e.privacy == Privacy::Public)
                 .map(|e| e.value.clone())
             {
+                st.cache.used(key, self.clock.passed());
                 st.trace
                     .push(Trace::ServedLastKnownGood { key: key.clone() });
                 return Fetched::LastKnownGood(value);
@@ -652,6 +674,7 @@ impl<V: Clone> Resources<V> {
                     }
                     if !entry.expired && now.saturating_sub(entry.stored_at) < manifest.freshness {
                         let value = entry.value.clone();
+                        st.cache.used(key, self.clock.passed());
                         st.trace.push(Trace::ServedFromCache { key: key.clone() });
                         return Fetched::FromCache(value);
                     }
@@ -718,15 +741,21 @@ impl<V: Clone> Resources<V> {
             match result {
                 Ok(value) => {
                     if manifest.cacheable && !alone {
-                        st.cache.insert(
-                            key.clone(),
-                            Entry {
-                                value: value.clone(),
-                                stored_at: self.clock.now(),
-                                privacy: manifest.privacy,
-                                expired: false,
-                            },
-                        );
+                        let entry = Entry {
+                            value: value.clone(),
+                            stored_at: self.clock.now(),
+                            privacy: manifest.privacy,
+                            expired: false,
+                        };
+                        let State {
+                            cache,
+                            in_flight,
+                            subscribers,
+                            ..
+                        } = &mut *st;
+                        let is_held =
+                            |k: &Key| subscribers.contains_key(k) || in_flight.contains_key(k);
+                        cache.insert(key.clone(), entry, self.clock.passed(), is_held);
                     }
                     st.trace.push(Trace::RequestSucceeded { key: key.clone() });
                     let outcome = Self::finish_locked(&mut st, key, &flight, Ok(value));
@@ -961,6 +990,22 @@ impl<V: Clone> Resources<V> {
         finished
     }
 
+    /// **Forget an unknown outcome that is known after all** (ADR-0460): the
+    /// caller has read the record its commit wrote, which answers for it from
+    /// now on, and says that no one is asking for it meanwhile. Nothing else is
+    /// reason enough: that there is no record yet is none.
+    pub fn settle_command(&self, idempotency_key: &str) -> bool {
+        let mut st = self.state.lock().expect("state");
+        let is_unknown = st
+            .applied
+            .get(idempotency_key)
+            .is_some_and(|c| matches!(c.get(), Some(Err(_))));
+        if is_unknown {
+            st.applied.remove(idempotency_key);
+        }
+        is_unknown
+    }
+
     /// **A finished command's kept outcome**, read without running or
     /// waiting for anything: `None` where the key has none, where its
     /// command is still running, or where its outcome is unknown. A host
@@ -1017,9 +1062,41 @@ impl<V: Clone> Resources<V> {
             .retain(|key, _| !forget(key));
     }
 
+    /// **Forget the values no one was given for `ms`**, of those `forget`
+    /// names (ADR-0460), but for what is being read.
+    pub fn forget_unused(&self, ms: Millis, mut forget: impl FnMut(&Key) -> bool) {
+        let mut st = self.state.lock().expect("state");
+        let Some(before) = self.clock.passed().checked_sub(ms) else {
+            return;
+        };
+        let State {
+            cache,
+            in_flight,
+            subscribers,
+            ..
+        } = &mut *st;
+        cache.forget_unused(before, |key| {
+            !subscribers.contains_key(key) && !in_flight.contains_key(key) && forget(key)
+        });
+    }
+
+    /// **Whether there is anything of `key` here**: a value, a request for one
+    /// or a reader. What a host knows of a value beside it is kept as long.
+    pub fn is_kept(&self, key: &Key) -> bool {
+        let st = self.state.lock().expect("state");
+        st.cache.get(key).is_some()
+            || st.in_flight.contains_key(key)
+            || st.subscribers.contains_key(key)
+    }
+
     /// How many values are stored: what a host bounds.
     pub fn stored(&self) -> usize {
         self.state.lock().expect("state").cache.len()
+    }
+
+    /// And how many bytes they come to, as the runtime was told to weigh them.
+    pub fn stored_bytes(&self) -> usize {
+        self.state.lock().expect("state").cache.bytes()
     }
 
     /// Invalidate both stored values and publication rights of outstanding work.

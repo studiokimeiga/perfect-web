@@ -99,3 +99,9 @@ ADR-0218 (the data layer's staged writes).
   Nothing reads the difference yet; a payment's confirmation may (item 6).
 - **A key reused with another payload is answered as an error of the
   request**, as before (ADR-0121), and not the IETF draft's 422 by name.
+
+## Amended by ADR-0460 (2026-12-27)
+
+A record holds a digest of what was sent, bound to its key, and no longer the
+arguments. It is forgotten after its day by a pass each minute. On a program's
+tables a commit forgets no other record any longer.

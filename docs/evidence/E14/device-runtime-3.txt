@@ -1,7 +1,7 @@
 a page that talks to no server starts a runtime with no server's code in it: mutation controls, part 3 of 3
 
 produced by: just e14-device-runtime-3
-commit: 4ea6ea88dfec03dfaa35376ab7ea44d5be98d483
+commit: ed857f8b1b58aeb45a978f2a97ba43a8033c97c1
 rust: rustc 1.97.1 (8bab26f4f 2026-07-14)
 node: v22.21.1
 playwright: Version 1.58.0

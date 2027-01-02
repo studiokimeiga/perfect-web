@@ -3473,7 +3473,7 @@ A planned row that is one element is its own anchor: the packaging says so, in t
 
 [ADR-0397](DECISIONS/ADR-0397-declared-tables-served-durably.md):
 A program's declared tables served durably from PostgreSQL, one transaction a command: where the deployment names a database (`PW_TABLES_DATABASE_URL`), the development server serves them through the same gate as memory (`TablesPg`, over ADR-0393's adapter); a command's rows, its runs, its interaction's record and its outbox commit together or not at all, a render reads one state, the reader's session is the database's and each command is fenced on it, and the platform's records stay bounded by the host's sweeps. The guestbook outlives its host, killed or stopped, in three engines. Its landing found what git did not show: two test commands without `requires` (PW0367), the conformance suite counting a transaction's `BEGIN` against its first write and its first read in a render, and master's user-keyed runs (ADR-0334, amended) held by no test of the layer.
-- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, where it is `idempotent_by` one.
+- Amended 2026-12-27: a press's command the database could not serialize runs again under its interaction, at most four times, whatever the command declares (ADR-0460).
 
 **2026-11-12 — L2, row ownership.** The second train of the declared data layer's landing: track `row-ownership` and the integration's slice up to `a9a8d79e` merged onto L1, numbered as train-14 reserved it, with ADR-0407's amendments carried.
 
@@ -3720,6 +3720,33 @@ and is told what to call or declare instead.
 - `pw new NAME` writes the guide's notes app into an empty directory, and writes over nothing.
 - An edit is checked in 13 ms in the notes app and 298 ms in the store, optimized; in 77 ms
   and 2 s as `cargo build` makes `pw`.
+
+**2026-12-27 — what a host keeps for its readers has an end.**
+
+[ADR-0460](DECISIONS/ADR-0460-what-a-host-keeps-for-its-readers-has-an-end.md):
+- What a session's commands leave is kept for ten minutes after the last, or as long as
+  its page is open, and for 16,384 sessions at most. Past that the oldest go.
+- 16,384 answers of queries are kept, and as many materializations, 64 and 32 MiB of them.
+  The least recently used go, and are asked for again. What tells a page of a change holds
+  without them.
+- An outcome that was not known goes once its commit's record is read. One with no record
+  is kept, and there is one at most for each connection the database lost.
+- A command waits ten seconds at most for the one before it, and never for itself. An eighth
+  of the host's connections hold commands at once, 16 of a session, and half of them wait.
+  One past that is told that it did not run, and its page sends it again, three times.
+- A press runs once however often it is sent, whatever its command declares. Its record
+  keeps the answer readable for a day, and of what was sent a digest; it is forgotten
+  whether or not another press comes.
+- A reader whose press may have run is told so, and to look before trying again. One is told
+  that it could not be sent only where it surely did not run.
+- A GET that says it has a body is refused, and the proxy passes on whole requests.
+- As many documents wait for their pages as the host takes connections, a minute each, and
+  64 MiB of them.
+- An upload is counted before it is read, has one deadline, and must come at a least pace.
+- A production host is refused the two database adapters written by hand
+  (`PW_FEED_DATABASE_URL`, `PW_STORE_DATABASE_URL`): it is given `PW_TABLES_DATABASE_URL`.
+- The proxy holds each address to a share, so the zone's own origin-pull certificate is
+  required.
 
 **2026-12-27 — a table that names a user says who may read it.**
 

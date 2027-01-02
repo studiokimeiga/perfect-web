@@ -301,6 +301,17 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
         "{said:?}"
     );
 
+    // Nor one of an adapter written by hand, though it is here (ADR-0460).
+    for name in ["PW_FEED_DATABASE_URL", "PW_STORE_DATABASE_URL"] {
+        let said = refused(&packaged, &but(name, "postgresql://u:hidden@localhost/x"));
+        assert!(
+            matches!(&said[..], [why] if why.contains(name)
+                && why.contains("use PW_TABLES_DATABASE_URL")
+                && !why.contains("hidden")),
+            "{said:?}"
+        );
+    }
+
     for (name, value, why) in [
         ("PW_SESSION_KEYS", "", "PW_SESSION_KEYS"),
         ("PW_IDENTITY", "", "guest identity"),
@@ -319,15 +330,15 @@ fn a_deployment_that_must_not_start_says_every_reason_and_ends() {
 }
 
 /// Whoever watches it, or sends it a reader, finds no one there until its
-/// database has answered.
+/// database has answered: that of the tables it declares, which it is given.
 #[test]
 fn a_deployment_does_not_listen_until_its_database_has_answered() {
-    let (_dir, build) = built(true);
+    let (_dir, build) = built_of(&NOTES, Vec::new(), true);
     let database = TcpListener::bind(("127.0.0.1", 0)).expect("a database");
     let at = database.local_addr().expect("its address").port();
     let url = format!("host=127.0.0.1 port={at} user=u dbname=x sslmode=disable");
     let port = free_port();
-    let child = command(&build, port, &but("PW_STORE_DATABASE_URL", &url)).spawn();
+    let child = command(&build, port, &but("PW_TABLES_DATABASE_URL", &url)).spawn();
     let mut deployed = Deployed {
         child: child.expect("it runs"),
         port,
@@ -849,6 +860,115 @@ fn an_operator_asks_a_host_for_a_command() {
     serves.ended(Duration::from_secs(20));
     let (status, _, why) = strike("n-4", "\"kept\"");
     assert_eq!(status, Some(2), "{why}");
+}
+
+/// A command of [`NOTES`] sent as a page sends one, `own` its interaction and
+/// `after` the one it names, `cookie` its session's. An answer is waited for
+/// less long than a command may wait for one that runs (10 s), so that one
+/// answered no sooner than that fails.
+fn pressed(at: &Deployed, cookie: &str, own: &str, after: Option<&str>) -> TcpStream {
+    let note = format!("[{{\"id\":\"{own}\",\"text\":\"{own}\"}}]");
+    let after = after.map_or(String::new(), |one| format!("Pw-After: {one}\r\n"));
+    let stream = at.asked(&format!(
+        "POST /command/notes.app.leave HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+         Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n{cookie}\
+         Pw-Interaction: {own}\r\n{after}Content-Length: {}\r\n\r\n{note}",
+        note.len()
+    ));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(8)));
+    stream
+}
+
+/// **Commands that wait for each other are all answered, at once** (ADR-0460),
+/// and their session's next press runs.
+#[test]
+fn commands_that_name_each_other_are_answered() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[]);
+    let (head, _) = serves.get("/");
+    let session = (head.lines())
+        .filter_map(|line| line.strip_prefix("set-cookie: "))
+        .find(|line| line.contains("session="))
+        .and_then(|line| line.split(';').next());
+    let cookie = format!("Cookie: {}\r\n", session.expect("its session"));
+    for many in 1..=3 {
+        let name = |i: usize| format!("ring-{many}-{}", i % many);
+        let sent: Vec<TcpStream> = (0..many)
+            .map(|i| pressed(&serves, &cookie, &name(i), Some(&name(i + 1))))
+            .collect();
+        for mut one in sent {
+            let said = rest(&mut one);
+            assert!(said.starts_with("HTTP/1.1 409"), "of {many}: `{said}`");
+            assert!(said.contains("\"early\":true"), "of {many}: {said}");
+        }
+    }
+    // A page's quick presses, the later here first.
+    let mut second = pressed(&serves, &cookie, "second", Some("first"));
+    let said = rest(&mut pressed(&serves, &cookie, "first", None));
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+    let said = rest(&mut second);
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+}
+
+/// **A sixteenth of a deployment's connections may wait for a command that has
+/// not come** (ADR-0460); the next is told so, and a press that waits for none
+/// runs meanwhile.
+#[test]
+fn a_deployment_keeps_connections_for_the_commands_that_run() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[("PW_CONNECTIONS", "32")]);
+    // Each of a session of its own, as none says one.
+    let waits: Vec<TcpStream> = (0..3)
+        .map(|i| pressed(&serves, "", &format!("waits-{i}"), Some("lost")))
+        .collect();
+    let said = rest(&mut pressed(&serves, "", "runs", None));
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
+    let said: Vec<String> = waits.into_iter().map(|mut one| rest(&mut one)).collect();
+    assert!(
+        said.iter().all(|one| one.starts_with("HTTP/1.1 409")),
+        "{said:?}"
+    );
+    let busy = said.iter().filter(|one| one.contains("\"busy\":true"));
+    assert_eq!(busy.count(), 1, "{said:?}");
+}
+
+/// **A GET that says it has a body, and sends none, is answered at once**
+/// (ADR-0460), and so is a HEAD: the client here waits eight seconds, and the
+/// host reads a body for ten. One that says it has none is served, and a press
+/// is read whole though it comes in parts.
+#[test]
+fn a_get_with_a_body_is_not_waited_for() {
+    let (_built, build) = built_of(&NOTES, Vec::new(), false);
+    let serves = Deployed::start(&build, &[]);
+    let of = |method: &str, path: &str, length: usize| {
+        let mut one = serves.asked(&format!(
+            "{method} {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+             Content-Length: {length}\r\n\r\n"
+        ));
+        let _ = one.set_read_timeout(Some(Duration::from_secs(8)));
+        rest(&mut one)
+    };
+    for path in ["/", "/pw-runtime.mjs", "/stream?doc=1&since=0", "/health"] {
+        for method in ["GET", "HEAD"] {
+            let said = of(method, path, 5);
+            assert!(
+                said.starts_with("HTTP/1.1 400"),
+                "{method} {path}: `{said}`"
+            );
+        }
+    }
+    assert!(of("GET", "/", 0).starts_with("HTTP/1.1 200"));
+    let note = "[{\"id\":\"slow\",\"text\":\"slow\"}]";
+    let mut press = serves.asked(&format!(
+        "POST /command/notes.app.leave HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\
+         Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n",
+        note.len()
+    ));
+    std::thread::sleep(Duration::from_millis(200));
+    let _ = press.write_all(note.as_bytes());
+    let said = rest(&mut press);
+    assert!(said.starts_with("HTTP/1.1 202"), "{said}");
 }
 
 /// A deployment takes none where it names no socket, and does not start where

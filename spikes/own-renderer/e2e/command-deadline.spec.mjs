@@ -31,6 +31,9 @@ async function ready(page, path = "/stores/47") {
   });
 }
 
+/** What a reader is told of a press that may have run (ADR-0460). */
+const PERHAPS = "No answer came, so this may have gone through. Look before trying again.";
+
 const lines = (page) => page.locator("#cart-lines li");
 /** A press that failed, as the runtime marks its control. */
 const failed = (page) => page.locator("[data-pw-handler-error]");
@@ -209,6 +212,7 @@ test("a press none of whose sends is answered fails at its last send's deadline,
     }
     expect(await logged(page, `resent ${ADD}: no answer within ${DEADLINE} ms`)).toBe(2);
     await expect(failed(page)).toHaveAttribute("data-pw-handler-error", "unreachable");
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
     await expect(lines(page)).toHaveCount(0);
     await expect(page.locator("#cart-count")).toHaveText("0");
   } finally {
@@ -336,6 +340,7 @@ test("a command that declares no retry fails at its one send's deadline", async 
     expect(requests.length).toBe(1);
     expect(await logged(page, "resent ")).toBe(0);
     await expect(failed(page)).toHaveAttribute("data-pw-handler-error", "unreachable");
+    await expect(page.locator(".pw-refusal")).toHaveText(PERHAPS);
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
   }

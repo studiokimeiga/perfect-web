@@ -58,9 +58,9 @@ by that. ADR-0444's pacing stands.
    loaded, which says so. A document cut short is counted with them: a streamed
    one's length cannot say that its host went as it sent it. What a proxy put
    after a document's end is none of it. Another reader's is loaded at once: a
-   page is not left on the screen of someone it is no longer for. A 502, 503 or
-   504 with no mark is a proxy's, or the host's own that could not say who asks,
-   and is waited for as a host that is not there.
+   page is not left on the screen of someone it is no longer for. A 429
+   (ADR-0460), 502, 503 or 504 with no mark is a proxy's, or the host's own that
+   could not say who asks, and is waited for as a host that is not there.
 8. **A press under way is answered first**, and a command sent while the
    document is on its way has it asked for again, answered since or not: that
    document may be from before it.

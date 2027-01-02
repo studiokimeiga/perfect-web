@@ -11,14 +11,153 @@
 use std::collections::BTreeMap;
 
 use pw_host::engine::Val;
+use pw_resource::Most;
 
-/// **Each kept entry, by its materialization's path and its key's text, and
-/// the arguments it was derived with**: what an event may reach.
-pub type Kept = BTreeMap<(String, Vec<String>), Vec<Val>>;
+/// An entry's name: its materialization's path, and its key's text.
+pub type Name = (String, Vec<String>);
+
+/// **How many entries are kept, and how many bytes of them** (ADR-0460): one
+/// for each of the arguments a page read a materialization with, which come
+/// from its address.
+pub const AT_MOST: Most = Most {
+    entries: 16_384,
+    bytes: 32 << 20,
+};
+
+struct One {
+    args: Vec<Val>,
+    bytes: usize,
+    /// Which use of all was its last.
+    used: u64,
+    /// How many are making it now: it is not let go of meanwhile, since what
+    /// they make would be an entry that no event reaches.
+    making: usize,
+}
+
+/// **Each kept entry, and the arguments it was derived with**: what an event
+/// may reach, and what is let go of past [`AT_MOST`].
+pub struct Kept {
+    entries: BTreeMap<Name, One>,
+    bytes: usize,
+    uses: u64,
+    most: Most,
+}
+
+impl Kept {
+    pub fn new(most: Most) -> Kept {
+        Kept {
+            entries: BTreeMap::new(),
+            bytes: 0,
+            uses: 0,
+            most,
+        }
+    }
+
+    /// `name` is about to be read. Said before it is, so that what is let go
+    /// of was not read since [`Kept::uses`].
+    pub fn used(&mut self, name: &Name) {
+        self.uses += 1;
+        if let Some(one) = self.entries.get_mut(name) {
+            one.used = self.uses;
+        }
+    }
+
+    pub fn uses(&self) -> u64 {
+        self.uses
+    }
+
+    /// `name` is being made with `args`, until [`Kept::made`] says it was.
+    pub fn making(&mut self, name: &Name, args: &[Val]) {
+        self.uses += 1;
+        let used = self.uses;
+        let one = self.entries.entry(name.clone()).or_insert_with(|| One {
+            args: args.to_vec(),
+            bytes: 0,
+            used,
+            making: 0,
+        });
+        one.making += 1;
+    }
+
+    /// It was, or could not be, and its entry's text is of `body` bytes.
+    pub fn made(&mut self, name: &Name, body: usize) {
+        let Some(one) = self.entries.get_mut(name) else {
+            return;
+        };
+        let texts = name.0.len() + name.1.iter().map(String::len).sum::<usize>();
+        let args = one.args.iter().map(weight).sum::<usize>();
+        // Its name is in the materializer's table too.
+        let bytes = 256 + 2 * texts + args + body;
+        one.making -= 1;
+        self.bytes = self.bytes - one.bytes + bytes;
+        one.bytes = bytes;
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&Name, &Vec<Val>)> {
+        self.entries.iter().map(|(name, one)| (name, &one.args))
+    }
+
+    /// Whether more is kept than may be.
+    pub fn is_full(&self) -> bool {
+        self.is_past(self.most)
+    }
+
+    fn is_past(&self, most: Most) -> bool {
+        self.entries.len() > most.entries || self.bytes > most.bytes
+    }
+
+    /// **The entries to let go of, which are no longer held here**: the least
+    /// recently used, until an eighth is free. Never one used since `before`,
+    /// one being made, or one that `is_read` says a page shows: it is told of
+    /// a change by its being here.
+    pub fn let_go(&mut self, before: u64, is_read: impl Fn(&Name) -> bool) -> Vec<Name> {
+        if !self.is_full() {
+            return Vec::new();
+        }
+        let enough = Most {
+            entries: self.most.entries - self.most.entries / 8,
+            bytes: self.most.bytes - self.most.bytes / 8,
+        };
+        let mut oldest: Vec<(u64, Name)> = (self.entries.iter())
+            .filter(|(name, one)| one.used <= before && one.making == 0 && !is_read(name))
+            .map(|(name, one)| (one.used, name.clone()))
+            .collect();
+        oldest.sort();
+        let mut gone = Vec::new();
+        for (_, name) in oldest {
+            if !self.is_past(enough) {
+                break;
+            }
+            if let Some(one) = self.entries.remove(&name) {
+                self.bytes -= one.bytes;
+            }
+            gone.push(name);
+        }
+        gone
+    }
+}
 
 /// **A read the body asked and was not yet answered**: its import, and the
 /// values it was given.
 pub type Asked = Option<(String, Vec<Val>)>;
+
+/// **How many bytes `v` takes**, near enough: each part of it, and what its
+/// texts and lists hold (ADR-0460).
+pub fn weight(v: &Val) -> usize {
+    let all = |items: &[Val]| -> usize { items.iter().map(weight).sum() };
+    let some = |v: &Option<Box<Val>>| v.as_deref().map_or(0, weight);
+    let within: usize = match v {
+        Val::String(text) | Val::Enum(text) => text.len(),
+        Val::List(items) | Val::FixedLengthList(items) | Val::Tuple(items) => all(items),
+        Val::Map(pairs) => pairs.iter().map(|(k, v)| weight(k) + weight(v)).sum(),
+        Val::Record(fields) => fields.iter().map(|(n, v)| 24 + n.len() + weight(v)).sum(),
+        Val::Variant(case, payload) => case.len() + some(payload),
+        Val::Option(v) | Val::Result(Ok(v) | Err(v)) => some(v),
+        Val::Flags(names) => names.iter().map(|n| 24 + n.len()).sum(),
+        _ => 0,
+    };
+    std::mem::size_of::<Val>() + within
+}
 
 /// **A value as its entry holds it**: an object of one key, naming the kind
 /// of the value, and what it holds. A handle (a resource, a future, a
@@ -289,5 +428,60 @@ mod tests {
             a,
             asked("pw:host/reads#n", &[Val::String("47".into())]).expect("asked")
         );
+    }
+
+    fn name(i: usize) -> Name {
+        ("a".to_string(), vec![i.to_string()])
+    }
+
+    /// `i` made, its entry of `body` bytes.
+    fn makes(kept: &mut Kept, i: usize, body: usize) {
+        kept.making(&name(i), &[Val::U8(0)]);
+        kept.made(&name(i), body);
+    }
+
+    const FEW: Most = Most {
+        entries: 8,
+        bytes: 100_000,
+    };
+
+    /// ADR-0460: the least recently used go, and none that a page reads, that
+    /// is being made, or that was used since the pages were asked.
+    #[test]
+    fn past_the_most_the_least_recently_used_entries_go() {
+        let mut kept = Kept::new(FEW);
+        (0..8).for_each(|i| makes(&mut kept, i, 1));
+        assert!(kept.let_go(kept.uses(), |_| false).is_empty());
+        makes(&mut kept, 8, 1);
+        kept.used(&name(0));
+        kept.making(&name(1), &[]);
+        let before = kept.uses();
+        kept.used(&name(3));
+        assert!(kept.let_go(before, |n| *n != name(3)).is_empty());
+        assert_eq!(kept.let_go(before, |n| *n == name(2)), [name(4), name(5)]);
+        assert_eq!(kept.iter().count(), 7);
+        // One that is made again goes in its turn.
+        kept.made(&name(1), 1);
+        makes(&mut kept, 9, 1);
+        makes(&mut kept, 10, 1);
+        assert_eq!(kept.let_go(kept.uses(), |_| false), [name(1), name(2)]);
+    }
+
+    /// And as many bytes of them, each counted as it is now.
+    #[test]
+    fn what_the_entries_come_to_is_held_to_the_most_too() {
+        let mut kept = Kept::new(FEW);
+        for i in 0..4 {
+            makes(&mut kept, i, 1);
+            makes(&mut kept, i, 20_000);
+        }
+        assert!(!kept.is_full());
+        makes(&mut kept, 4, 20_000);
+        assert!(kept.is_full());
+        assert_eq!(kept.let_go(kept.uses(), |_| false), [name(0)]);
+        assert!(!kept.is_full());
+        makes(&mut kept, 1, 1);
+        makes(&mut kept, 5, 20_000);
+        assert!(!kept.is_full(), "no more is counted than is kept");
     }
 }
