@@ -1,0 +1,196 @@
+The two trials before the comparison, as each hosted runner printed them (GitHub Actions runs
+52050032782 and 52052451005, 2026-12-27 UTC), all on Playwright 1.58.0. An x86_64 arm ran on
+ubuntu-24.04, an arm64 one on ubuntu-24.04-arm. `SIGNALS`: what the preloaded signals.c counted;
+an arm without it preloaded nothing. `kernel`: each fault the kernel logged of a browser's
+process, as the low half of the address it could not read and the place in the library it was at.
+Left out: the options and stacks the browsers printed, and each fault's process and addresses.
+
+==== run 52050032782: the compiler as it is, with one of the engine's tiers off, on arm64, and in the other browsers
+
+== 1. default
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 1737 runs, 2 odd {"the web process crashed":1,"RuntimeError: Unreachable code should not be executed":1}
+kernel: 1 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 2. default
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6973P-C
+RESULT 1389 runs, 5 odd {"RuntimeError: Unreachable code should not be executed":1,"the web process crashed":4}
+kernel: 4 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 3. default
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6973P-C
+RESULT 1487 runs, 2 odd {"RuntimeError: Unreachable code should not be executed":1,"the web process crashed":1}
+kernel: 1 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 4. default
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6973P-C
+RESULT 1423 runs, 2 odd {"the web process crashed":1,"RuntimeError: Unreachable code should not be executed":1}
+kernel: 1 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 5. no-omg
+webkit 26.0, linux x64
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 1507 runs, 2 odd {"RuntimeError: access to a null reference":1,"the web process crashed":1}
+kernel: 1 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 6. no-omg
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 2051 runs, 2 odd {"the web process crashed":2}
+kernel: 2 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 7. no-omg
+webkit 26.0, linux x64
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 1056 runs, 4 odd {"RuntimeError: Unreachable code should not be executed":1,"RuntimeError: access to a null reference":1,"the web process crashed":2}
+kernel: 2 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 8. no-bbq
+webkit 26.0, linux x64
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 980 runs, 0 odd {}
+kernel: no fault logged
+
+== 9. no-bbq
+webkit 26.0, linux x64
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 600 runs, 0 odd {}
+kernel: no fault logged
+
+== 10. no-bbq
+webkit 26.0, linux x64
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 760 runs, 0 odd {}
+kernel: no fault logged
+
+== 11. no-osr
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 1736 runs, 3 odd {"the web process crashed":2,"RuntimeError: Unreachable code should not be executed":1}
+kernel: 2 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 12. no-osr
+webkit 26.0, linux x64
+model name : Intel(R) Xeon(R) 6975P-C
+RESULT 1738 runs, 4 odd {"the web process crashed":2,"RuntimeError: Unreachable code should not be executed":2}
+kernel: 2 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 13. arm64
+webkit 26.0, linux arm64
+model name : Neoverse-V3
+RESULT 2280 runs, 0 odd {}
+kernel: no fault logged
+
+== 14. arm64
+webkit 26.0, linux arm64
+model name : Neoverse-N2
+RESULT 1400 runs, 0 odd {}
+kernel: no fault logged
+
+== 15. arm64
+webkit 26.0, linux arm64
+model name : Neoverse-V3
+RESULT 2310 runs, 0 odd {}
+kernel: no fault logged
+
+== 16. chromium
+chromium 145.0.7632.6, linux x64
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 6200 runs, 0 odd {}
+kernel: no fault logged
+
+== 17. firefox
+firefox 146.0.1, linux x64
+model name : AMD EPYC 9V45 96-Core Processor
+RESULT 2670 runs, 0 odd {}
+kernel: no fault logged
+
+==== run 52052451005: with signals sent to the worker's thread: on its own stack (main), on another (alt), none
+
+== 1. small-main
+model name : Intel(R) Xeon(R) 6973P-C
+RESULT 30 runs, 18 odd {"the web process crashed":3,"RuntimeError: access to a null reference":9,"RuntimeError: Unreachable code should not be executed":6} (module: 351 bytes)
+SIGNALS processes 28 sent 7745 handled 7735 webkit-own 0
+kernel: 3 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 2. small-main
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 23 runs, 22 odd {"RuntimeError: access to a null reference":15,"the web process crashed":4,"RuntimeError: Unreachable code should not be executed":3} (module: 351 bytes)
+SIGNALS processes 23 sent 8228 handled 8190 webkit-own 0
+kernel: 3 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845; and one `trap int3` at libWPEWebKit-2.0.so.1.8.2+5455f01, which names no address
+
+== 3. small-alt
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 253 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 226 sent 144830 handled 144668 webkit-own 0
+kernel: no fault logged
+
+== 4. small-alt
+model name : AMD EPYC 9V74 80-Core Processor
+RESULT 234 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 214 sent 133020 handled 132889 webkit-own 0
+kernel: no fault logged
+
+== 5. small-none
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 213 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 213 sent 0 handled 0 webkit-own 0
+kernel: no fault logged
+
+== 6. small-main-arm64
+model name : Neoverse-V3
+RESULT 381 runs, 0 odd {} (module: 351 bytes)
+SIGNALS processes 372 sent 172315 handled 172114 webkit-own 0
+kernel: no fault logged
+
+== 7. compiler-main
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 140 runs, 0 odd {}
+SIGNALS processes 14 sent 767428 handled 767268 webkit-own 713598
+kernel: no fault logged
+
+== 8. compiler-main
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 129 runs, 3 odd {"RuntimeError: access to a null reference":1,"RuntimeError: Unreachable code should not be executed":1,"the web process crashed":1}
+SIGNALS processes 13 sent 592019 handled 591875 webkit-own 646860
+kernel: 1 at libWPEWebKit-2.0.so.1.8.2+546febd, low half 46505845
+
+== 9. compiler-alt
+model name : INTEL(R) XEON(R) PLATINUM 8573C
+RESULT 200 runs, 0 odd {}
+SIGNALS processes 17 sent 686152 handled 685927 webkit-own 876649
+kernel: no fault logged
+
+== 10. compiler-alt
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 140 runs, 0 odd {}
+SIGNALS processes 13 sent 715963 handled 715747 webkit-own 664897
+kernel: no fault logged
+
+== 11. compiler-main-nobbq
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 100 runs, 0 odd {}
+SIGNALS processes 10 sent 1129546 handled 1129461 webkit-own 54
+kernel: no fault logged
+
+== 12. compiler-main-arm64
+model name : Neoverse-N2
+RESULT 200 runs, 0 odd {}
+SIGNALS processes 18 sent 821945 handled 821780 webkit-own 822260
+kernel: no fault logged
+
+== 13. count-default
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 160 runs, 0 odd {}
+SIGNALS processes 16 sent 0 handled 0 webkit-own 800793
+kernel: no fault logged
+
+== 14. count-nobbq
+model name : AMD EPYC 7763 64-Core Processor
+RESULT 100 runs, 0 odd {}
+SIGNALS processes 9 sent 0 handled 0 webkit-own 6
+kernel: no fault logged

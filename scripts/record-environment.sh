@@ -157,7 +157,7 @@ fi
     echo "npm_marko_run    = 0.11.8"
     echo "npm_marko_vite   = 6.1.15"
     echo "npm_vite         = 8.3.7"
-    echo "npm_playwright   = 1.62.1"
+    echo "npm_playwright   = 1.66.1"
 } > "$LOCK"
 
 echo "wrote $OUT"

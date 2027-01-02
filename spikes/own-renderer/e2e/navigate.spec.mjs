@@ -262,10 +262,10 @@ test("a navigation stopped takes presses again where the browser says it stopped
   expect(new URL(page.url()).pathname).toBe("/cart");
   await page.locator("#clear-cart").click();
   await page.waitForTimeout(300);
-  // Which engines say a navigation stopped, as probed on 2026-10-08:
-  // Chromium aborts the `navigate` event's signal; Firefox 146 has no
-  // Navigation API; WebKit 26.0's fires the event and aborts nothing.
-  if (browserName === "chromium") {
+  // Which engines say a navigation stopped: Chromium and, as of Playwright
+  // 1.66.1's, Firefox 162 abort the `navigate` event's signal (Firefox 146 had
+  // no Navigation API); WebKit's fires the event and aborts nothing.
+  if (browserName !== "webkit") {
     // Told it stopped: the press is taken.
     expect(cleared).toHaveLength(1);
   } else {
@@ -280,13 +280,42 @@ test("a navigation stopped takes presses again where the browser says it stopped
   }
 });
 
+test("a page no one told that its navigation stopped takes presses again once it is shown again", async ({
+  page,
+}) => {
+  // In each engine, as in an older one without the Navigation API, which
+  // nothing tells: 1.58.0's Firefox was the last here.
+  await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+  await oneEspresso(page);
+  expect(await page.evaluate(() => typeof navigation)).toBe("undefined");
+  await wholeOrderPage(page, () => new Promise(() => {}));
+  const cleared = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/command/store.page.clear_cart") cleared.push(r.url());
+  });
+  await page.evaluate(() =>
+    addEventListener("beforeunload", () => setTimeout(() => window.stop(), 50), { once: true }),
+  );
+  const stopped = page.waitForRequest((r) => orderPage(r));
+  await page.getByRole("button", { name: "Place order" }).click();
+  await stopped;
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).pathname).toBe("/cart");
+  await page.locator("#clear-cart").click();
+  await page.waitForTimeout(300);
+  expect(cleared, "the page is still leaving").toEqual([]);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await page.locator("#clear-cart").click();
+  await expect.poll(() => cleared.length, "and is shown again").toBe(1);
+});
+
 test("a page shown again from the back-forward cache takes a press again", async ({
   page,
   browserName,
 }) => {
-  // Chromium's: the test above reaches this in Firefox and WebKit, whose
-  // press made as the page unloads does not finish before it goes.
-  test.skip(browserName !== "chromium", "covered by the stopped navigation's test");
+  // Chromium's alone: a press made as the page unloads does not finish
+  // before it goes in Firefox and WebKit, which the test above asks another way.
+  test.skip(browserName !== "chromium", "covered by the test above, of a page shown again");
   await oneEspresso(page);
   // Loaded whole, as another build's (ADR-0306 keeps the
   // layout otherwise, and unloads nothing).

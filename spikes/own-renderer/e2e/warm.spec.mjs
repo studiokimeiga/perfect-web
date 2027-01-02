@@ -164,7 +164,7 @@ test("nothing is warmed where every handler is refused", async ({ page }) => {
 });
 
 test("a warm load that fails leaves the first press to fetch it again", async ({ page }) => {
-  // The browser keeps a failed module preload under its URL. The press
+  // A browser may keep a failed module preload under its URL (A-016). The press
   // after it must not fail with it: it asks under its next specifier, as a
   // press does after its own failed load (ADR-0382). Every warm load fails
   // here (none is asked for under a retry's specifier); every press's own
@@ -341,7 +341,8 @@ test("a build that does not warm fetches no handler before a press", async ({ pa
   // nothing of warming, and the page waits for a press.
   const fetched = watch(page);
   await ready(page);
-  // A turn of the browser's idle time, where it has one (WebKit has none).
+  // A turn of the browser's idle time, where it has one (WebKit had none
+  // until Playwright 1.66.1's).
   await page.evaluate(
     () =>
       new Promise((resolve) =>

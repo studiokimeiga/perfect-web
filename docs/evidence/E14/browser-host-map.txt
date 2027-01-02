@@ -1,10 +1,9 @@
 ADR-0356 - the browser host map: a run starts only the hosts its selected tests need
 
 produced by: just e14-browser-host-map
-commit: 44e55a2efe12de1ef6b7b0a63665f32e23adef2b
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/44051793903 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: b7ccaf329f635895ffe9d95b883c78cd8d77b9f0
 node: v22.21.1
-playwright: Version 1.58.0
+playwright: Version 1.66.1
 
 == the map held to every spec, the registry, the builds, the declared hosts, the receipts (host-plan.test.mjs)
 
@@ -41,33 +40,34 @@ ok 25 - a host's owner killed outright leaves its host listening nowhere
 
 ok 1 - native same-config CLI executes its planned ID and real IPC reload with one sanitized host
 ok 2 - native required separator values and repeated reporters preserve the actual caller reporter
-ok 3 - deleted required recorded inputs refuse before any selected native host starts
-ok 4 - native file line project wildcard repeated grep invert and shards retain exact IDs and roles
-ok 5 - native test-list and custom outputDir last-failed preserve selections and list never rewrites last-run
-ok 6 - native project dependencies and teardown retain the full planned ID role closure
-ok 7 - native empty focused and UI watch selections refuse or remain empty before any host
-ok 8 - native independent identical invocation cannot reuse an inherited valid receipt
-ok 9 - native missing malformed partial stale receipts and unknown selected declarations refuse before hosts
-ok 10 - native selected role groups deduplicate hosts and leave an unservable optional build's host unstarted
-ok 11 - native controlled hanging in-process collection is reaped on timeout and cancellation
-ok 12 - native execution worker retains IPC identity and exits through the normal stop path
-ok 13 - native pinned IPC disconnect invokes its controlled runner close then reaps the direct child
-ok 14 - native selected host startup and body failures complete upstream teardown
-ok 15 - native mutable engine isolation and Chromium performance select only their declared listeners
-ok 16 - the suite's own configuration lists a selection through its plan, and starts no host
-ok 17 - native a runner killed outright leaves none of its hosts listening
-# tests 17
-# pass 17
+ok 3 - native added reporter reports the run and never the plan's collection
+ok 4 - deleted required recorded inputs refuse before any selected native host starts
+ok 5 - native file line project wildcard repeated grep invert and shards retain exact IDs and roles
+ok 6 - native test-list and custom outputDir last-failed preserve selections and list never rewrites last-run
+ok 7 - native project dependencies and teardown retain the full planned ID role closure
+ok 8 - native empty focused and UI watch selections refuse or remain empty before any host
+ok 9 - native independent identical invocation cannot reuse an inherited valid receipt
+ok 10 - native missing malformed partial stale receipts and unknown selected declarations refuse before hosts
+ok 11 - native selected role groups deduplicate hosts and leave an unservable optional build's host unstarted
+ok 12 - native controlled hanging in-process collection is reaped on timeout and cancellation
+ok 13 - native execution worker retains IPC identity and exits through the normal stop path
+ok 14 - native pinned IPC disconnect invokes its controlled runner close then reaps the direct child
+ok 15 - native selected host startup and body failures complete upstream teardown
+ok 16 - native mutable engine isolation and Chromium performance select only their declared listeners
+ok 17 - the suite's own configuration lists a selection through its plan, and starts no host
+ok 18 - native a runner killed outright leaves none of its hosts listening
+# tests 18
+# pass 18
 # fail 0
 
 == a spec on the shared host, one on a mutating suite's, one on the feed's, in three engines
 
-  117 passed (2.1m)
+  123 passed (49.5s)
 
 == mutation controls (scripts/browser_host_map_mutations.py)
 
 baseline fast: 25 passed, 0 failed
-baseline native: 17 passed, 0 failed
+baseline native: 18 passed, 0 failed
 the stride export is the old 200 again [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
 a slot's ports are 200 apart again [fast]: KILLED (by an assertion of its test; 2 of 25 tests fail)
 the last slot is out of the TCP bound [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
@@ -113,14 +113,15 @@ a signed-in host signs no one in [fast]: KILLED (by an assertion of its test; 1 
 the uploads' hosts share one blob storage [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
 a host's provider listens on the host's own port [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
 the performance run admits other hosts [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
-an independent run reuses an inherited receipt [native]: KILLED (by an assertion of its test; 1 of 17 tests fail)
+an independent run reuses an inherited receipt [native]: KILLED (by an assertion of its test; 1 of 18 tests fail)
+an added reporter reports the plan's collection too [native]: KILLED (by an assertion of its test; 1 of 18 tests fail)
 the reporter publishes before Playwright's end [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
-the configuration allows a focused test [native]: KILLED (by an assertion of its test; 1 of 17 tests fail)
+the configuration allows a focused test [native]: KILLED (by an assertion of its test; 1 of 18 tests fail)
 a selection starts a host by its command alone, not by the launcher [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
-a host's command is not run by the launcher, as before the track [native]: KILLED (by an assertion of its test; 1 of 17 tests fail)
+a host's command is not run by the launcher, as before the track [native]: KILLED (by an assertion of its test; 1 of 18 tests fail)
 a word of a host's command is not quoted [fast]: KILLED (by an assertion of its test; 5 of 25 tests fail)
 the launcher does not end its host when its input ends [fast]: KILLED (by an assertion of its test; 2 of 25 tests fail)
 the launcher ends its host as it starts [fast]: KILLED (by an assertion of its test; 4 of 25 tests fail)
 the launcher answers with another status than its host's [fast]: KILLED (by an assertion of its test; 1 of 25 tests fail)
-54 of 54 mutants killed
+55 of 55 mutants killed
 memory bound: no process was stopped

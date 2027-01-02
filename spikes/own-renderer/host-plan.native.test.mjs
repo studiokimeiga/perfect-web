@@ -1,4 +1,4 @@
-// The host plan against the real, pinned Playwright CLI (1.58.0): private
+// The host plan against the real, pinned Playwright CLI (1.66.1): private
 // fixture suites, each in a temporary directory with a configuration of its
 // own and a private HTTP host per planned role, never the renderer's builds.
 // Each test runs `playwright test` as a caller would and compares the tests
@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -35,7 +35,9 @@ const records = (file) => {
 // launcher that ends it with its runner (`ownedCommand`), and its one test
 // hangs, so that a runner can be killed in the middle of a run.
 function nativeFixture(owned = false) {
-  const root = mkdtempSync(join(tmpdir(), "pw-host-native-"));
+  // The real path: macOS's temporary directory is a link, and Playwright names
+  // a test's file by where it is.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pw-host-native-")));
   mkdirSync(join(root, "e2e"));
   symlinkSync(join(SPIKE, "node_modules"), join(root, "node_modules"), "dir");
   writeFileSync(join(root, "package.json"), JSON.stringify({ private: true, type: "module", packageManager: "pnpm@10.15.1" }));
@@ -145,6 +147,22 @@ test("native required separator values and repeated reporters preserve the actua
     const plan = records(fixture.plans).find((value) => !value.list && value.ids && !value.reused);
     assert.equal(body.length, 1);
     assert.deepEqual(plan.ids, [body[0].id]);
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+// A reporter the caller adds sees the run alone: the plan's own collection is
+// a second Playwright process, and would have reported there too.
+test("native added reporter reports the run and never the plan's collection", async () => {
+  const fixture = nativeFixture();
+  try {
+    const seen = join(fixture.root, "added.jsonl");
+    writeFileSync(join(fixture.root, "added.mjs"), `import{appendFileSync}from"node:fs";export default class{printsToStdio(){return false}onBegin(config,suite){appendFileSync(${JSON.stringify(seen)},JSON.stringify({pid:process.pid,tests:suite.allTests().length})+"\\n")}}`);
+    const ran = await native(fixture, ["signals.spec.mjs", "--project=chromium", "--grep=plain", "--workers=1", "--add-reporter=./added.mjs"]);
+    assert.equal(ran.status, 0, ran.text);
+    const plan = records(fixture.plans).find((value) => !value.list && value.ids && !value.reused);
+    assert.deepEqual(records(seen), [{ pid: plan.pid, tests: 1 }]);
   } finally {
     rmSync(fixture.root, { recursive: true, force: true });
   }
@@ -413,7 +431,7 @@ test("native execution worker retains IPC identity and exits through the normal 
     assert.ok(worker);
     const rows = records(events).filter(r=>r.pid===worker.pid);
     assert.deepEqual(rows.map(r=>r.phase), ["load", "exit"]);
-    assert.ok(rows.every(r=>r.entry.endsWith("/lib/common/process.js")));
+    assert.ok(rows.every(r=>r.entry.endsWith("/lib/worker/workerProcessEntry.js")));
     assert.ok(rows.every(r=>!r.preload.includes(PLAN_MODULE)));
     assert.equal(alive(worker.pid), false);
   } finally { rmSync(fixture.root, { recursive: true, force: true }); }
@@ -426,19 +444,20 @@ test("native pinned IPC disconnect invokes its controlled runner close then reap
   let child, timer, escalation, monitor;
   try {
     const testRequire = createRequire(require.resolve("@playwright/test/package.json"));
-    const entry = fileURLToPath(new URL("./lib/common/process.js", new URL(testRequire.resolve("playwright/package.json"), "file:")));
-    const runner = join(root, "controlled-runner.cjs");
-    writeFileSync(runner, `const{appendFileSync}=require("node:fs");const log=phase=>appendFileSync(${JSON.stringify(events)},JSON.stringify({phase,pid:process.pid,ipc:process.connected})+"\\n");process.once("exit",()=>log("exit"));exports.create=()=>{log("created");return{async gracefullyClose(){log("close")}}};`);
+    // A worker of ours, started by Playwright's own process runner as its
+    // `lib/worker/workerProcessEntry.js` starts its.
+    const entry = join(root, "controlled-worker.cjs");
+    writeFileSync(entry, `const{appendFileSync}=require("node:fs");const log=phase=>appendFileSync(${JSON.stringify(events)},JSON.stringify({phase,pid:process.pid,ipc:process.connected})+"\\n");process.once("exit",()=>log("exit"));require(process.argv[2]).startProcessRunner(()=>{log("created");return{async gracefullyClose(){log("close")}}});`);
     const { fork } = await import("node:child_process");
     const env = { ...process.env, PWTEST_FORCE_EXIT_TIMEOUT: "2000" };
     delete env.NODE_OPTIONS; delete env.NODE_TEST_CONTEXT;
-    child = fork(entry, [], { cwd: root, env, detached: false, execArgv: [], stdio: ["ignore", descriptor, descriptor, "ipc"] });
+    child = fork(entry, [testRequire.resolve("playwright/lib/common")], { cwd: root, env, detached: false, execArgv: [], stdio: ["ignore", descriptor, descriptor, "ipc"] });
     let timedOut = false;
     const outcome = await new Promise((accept, reject) => {
       child.once("error", reject);
       child.once("exit", (status, signal) => accept({ status, signal }));
       child.on("message", message => {
-        if (message.method === "ready") child.send({method:"__init__",params:{processParams:{timeOrigin:Date.now(),processName:""},runnerParams:{},runnerScript:runner}});
+        if (message.method === "ready") child.send({method:"__init__",params:{processParams:{timeOrigin:Date.now()},runnerParams:{}}});
       });
       monitor = setInterval(() => { if(records(events).some(e=>e.phase==="created")){clearInterval(monitor);child.disconnect();} }, 10);
       timer = setTimeout(() => { timedOut=true;child.kill("SIGTERM");escalation=setTimeout(()=>child.kill("SIGKILL"),1000); }, 6000);

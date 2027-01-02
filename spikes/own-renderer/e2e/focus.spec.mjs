@@ -40,7 +40,8 @@ test("it takes focus each time it appears", async ({ page }) => {
 
 test("a field shown without autofocus does not take focus", async ({ page }) => {
   await ready(page);
-  await page.locator("#hint").click();
+  // From the keyboard: on a Mac, WebKit gives a clicked button no focus.
+  await page.locator("#hint").press("Enter");
   await expect(page.locator("#hint-field")).toBeVisible();
   await expect(page.locator("#hint-field")).not.toBeFocused();
   await expect(page.locator("#hint")).toBeFocused();

@@ -23,7 +23,7 @@ merely *read* or actually *run here*.
 | @marko/run-adapter-node | npm registry | latest **2.0.6**, MIT, peer `@marko/run ^0.7.4‖^0.8‖^0.9‖^0.10‖^0.11` | **run here** |
 | @marko/vite | npm registry | **6.1.15**, MIT, peers `vite ^8` and `@marko/compiler ^5` | tested 2026-12-23, see ADR-0371 |
 | vite | npm registry | **8.3.7**, MIT, `engines.node ^20.19.0 ‖ >=22.12.0` | tested 2026-12-23 |
-| Playwright | npm registry | **1.62.1**, Apache-2.0 | read only (Milestone 3) |
+| Playwright | npm registry | **1.66.1** (`latest`, published 2026-12-17), Apache-2.0, `engines.node >=20` | **run here** 2026-12-26 (1.62.1, first written here, was read only; 1.58.0 ran until then) |
 | annotate-snippets | crates.io | max stable **0.12.16**, MIT OR Apache-2.0 | **run here** |
 | wit-bindgen | crates.io | **0.60.0** | **run here** |
 | ariadne / codespan-reporting / miette | crates.io | 0.6.0 / 0.13.1 / 7.6.0 | considered, not adopted (ADR-0009) |

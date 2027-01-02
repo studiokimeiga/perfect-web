@@ -7,6 +7,12 @@
 // the device keeps does, where a slow load is better waited for than failed.
 // The press's modules are `press-modules.spec.mjs`'s.
 //
+// A load fails here in two ways, since what a browser keeps of one differs
+// (A-016). One that never came is asked for again under its own address by
+// each engine of Playwright 1.66.1, and by none of 1.58.0's; one that came and
+// could not be read is kept by all of them, so only that one shows that the
+// next load asks under another.
+//
 // Each fault is the page's own, so the suite shares its host.
 import { test } from "@playwright/test";
 import { expect } from "../assertion-expect.mjs";
@@ -38,25 +44,30 @@ async function drafting(page, path) {
   return { draft: page.getByLabel("What's happening?"), left };
 }
 
-test("a computed values module that failed to load is loaded again at the next change", async ({
-  page,
-}) => {
-  let calls = 0;
-  const uncaught = [];
-  page.on("pageerror", (e) => uncaught.push(e.message));
-  await page.route("**/computed/**", (route) => (++calls === 1 ? route.abort("failed") : route.continue()));
-  try {
-    const { draft, left } = await drafting(page, "/");
-    await draft.fill("Hello");
-    await expect.poll(() => logged(page, "computed values not loaded"), { timeout: 8_000 }).toBe(1);
-    // And the developer is told, as of an error nothing caught (ADR-0431).
-    await expect.poll(() => uncaught.length).toBe(1);
-    // The next change asks the network again, and is computed.
-    await draft.fill("Hello!");
-    await expect(left).toHaveText("274 left");
-    expect(calls).toBe(2);
-    expect(uncaught.length, "and the change computed told nothing").toBe(1);
-  } finally {
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  }
-});
+const unreadable = { status: 200, contentType: "text/javascript", body: "export const = ;" };
+
+for (const [how, fault] of [
+  ["failed to load", (route) => route.abort("failed")],
+  ["could not be read", (route) => route.fulfill(unreadable)],
+]) {
+  test(`a computed values module that ${how} is loaded again at the next change`, async ({ page }) => {
+    let calls = 0;
+    const uncaught = [];
+    page.on("pageerror", (e) => uncaught.push(e.message));
+    await page.route("**/computed/**", (route) => (++calls === 1 ? fault(route) : route.continue()));
+    try {
+      const { draft, left } = await drafting(page, "/");
+      await draft.fill("Hello");
+      await expect.poll(() => logged(page, "computed values not loaded"), { timeout: 8_000 }).toBe(1);
+      // And the developer is told, as of an error nothing caught (ADR-0431).
+      await expect.poll(() => uncaught.length).toBe(1);
+      // The next change asks the network again, and is computed.
+      await draft.fill("Hello!");
+      await expect(left).toHaveText("274 left");
+      expect(calls).toBe(2);
+      expect(uncaught.length, "and the change computed told nothing").toBe(1);
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+}

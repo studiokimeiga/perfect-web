@@ -98,8 +98,9 @@ its reader does something in it.** That a load began says neither.
 - **Where the browser sends no `beforeunload`**, as on an iPhone, the page does not
   know that the browser is loading a link of its own. So one owed, or one read again,
   may be loaded over it. Not tried on an iPhone: the tests keep the event from the page.
-- **Firefox has had no Navigation API as measured here** (146). A later one that has it
-  is taken for Chromium by it, and of the pairs above only its own tests can say.
+- **What a browser does that is none of the three measured** is not known. One that says a
+  load was stopped, as its reader goes back to a place in the page, is not believed unless
+  it is a Chromium: the page is held, as where nothing is said.
 - **A page may be held for up to a minute** before it goes to an order's page: where
   its reader had the browser load something else as that page came, and it was no page.
   And for two, where what its press went to was no page and only the browser knows that:
@@ -108,10 +109,10 @@ its reader does something in it.** That a load began says neither.
   minutes**, is let go of: a press before it comes is a second order.
 - **A load that ends in no page, where neither the runtime nor the browser could say
   so**, holds the page for good. Links are followed in it, and it may be loaded again.
-  - In Firefox and WebKit, one that its reader stopped, or stayed for at a "Leave site?"
-    dialog.
+  - In WebKit, and in a Firefox with no Navigation API, one that its reader stopped.
+  - In Firefox and WebKit, one that its reader stayed for at a "Leave site?" dialog.
   - In Firefox, one ended by its Back button, to a place in the page.
-  - In Chromium, one stopped after a place in the page was followed.
+  - In Chromium and Firefox, one stopped after a place in the page was followed.
   - In all, one that was a page as the runtime read it, and none as the browser did.
 - **Something else that the browser loads for longer than a minute** may be ended by the
   page owed, by one read again, or by a link followed since.
@@ -122,26 +123,35 @@ its reader does something in it.** That a load began says neither.
   two links to files, one after another, with no runtime at all: a browser has one load
   under way at a time (measured in the three, 2026-12-26).
 - **A place in the page gone back to while another is on its way** gives this one back in
-  Chromium, whose load that ends. In WebKit the page on its way comes.
+  Chromium, whose load that ends. In WebKit the page on its way comes. In Firefox it comes
+  where a script went back, and not where the browser's own Back did; this one is held.
+- **In Chromium, a load that the page begins in the same task as a script's
+  `history.back()`**, or in a timer of 0 ms after it, goes on though its signal aborts: a
+  press made after that is taken, and may be a second order (12 of 12 times). Not seen from
+  1 ms on, nor with the browser's own Back (12 tries, 2026-12-30). It is so with and
+  without the amendment below.
 - **Back or forward, and then a file before that page came**, leaves this page at the
   other's address.
 - **A page loaded again to recover that ends in no page** is not loaded once more.
 - **A press made while the runtime asks for a link's page is not taken**, as before, a
   file's or not.
-- **As they begin to load a page, Firefox and WebKit end a command in flight, and
-  WebKit loads no handler's code** until it is done, a file's or not (measured,
-  2026-12-24). Such a press says that it did not work.
+- **As it begins to load a page, WebKit tells the page nothing more of a command in
+  flight**, which is given up at its deadline, and loads no handler's code until it is
+  done, a file's or not (measured, 2026-12-24). Firefox and WebKit end at once a command
+  not sent with `keepalive`: one that comes, with the page's others sent with it and not
+  yet answered, to more than 64 KiB (measured, 2026-12-30). Such a press says that it did not work.
 - A link to a file is asked for twice, once by the runtime and once by the browser, as
   before.
-- **What a browser does with a file it is given is its own.** Playwright's WebKit on Linux
-  shows a type that it can, such as a page or a table, though its
-  `content-disposition` says to keep it. There the page is left, as after any link. The
-  tests keep a type that no engine shows, and one says what that WebKit does.
+- **What a browser does with a file it is given is its own.** The WebKit of Playwright
+  1.58 on Linux showed a type that it could, such as a page or a table, though its
+  `content-disposition` said to keep it. There the page was left, as after any link. That
+  of 1.66.1 keeps it, as on a Mac, and a test holds each to that. WebKit shows a page to
+  keep by another word than `attachment`, on both.
 
 ## Acceptance
 
-- **`e2e/page-stays.spec.mjs`**, 58 tests, three of them for Chromium alone, one for
-  WebKit, and one not for Chromium: a
+- **`e2e/page-stays.spec.mjs`**, 59 tests, one of them for Chromium alone, one for
+  WebKit, one not for Chromium, and three not for WebKit: a
   file, a page to keep by either word, and nothing, each leaving the page as it was;
   what the browser alone knows to be a file; a text, which is shown; links of the
   browser's own; another origin's file; one that is there but once, and one with no
@@ -153,9 +163,43 @@ its reader does something in it.** That a load began says neither.
   page's leaving cut off; what the page is told on its way out, over both transports;
   a page read again to recover, in place or whole; and a layout's link that has a
   press, before, while and after the next page's runtime loads.
-- **`scripts/page_stays_mutations.py`**, 53 mutants, each killed.
+- **`scripts/page_stays_mutations.py`**, 55 mutants, each killed.
 
 A host of the test's own answers for the links: Chromium and WebKit ask for a file to
 keep past `page.route`.
 
 `just e14-page-stays` records both.
+
+## Amended, 2026-12-30: Firefox says that a load was stopped, and may go on
+
+Firefox had no Navigation API when this was measured (146). Playwright 1.66.1's (162)
+has it. A place in the page is gone back to while the next page is on its way:
+
+| | Chromium 161 | Firefox 162 | WebKit 27.2 |
+|---|---|---|---|
+| `navigate`'s signal aborts | yes | yes | no |
+| the load, where a script goes back (`history.back()`) | is dropped | goes on, and its page is shown | goes on, and its page is shown |
+| the load, where the browser's own Back does (Playwright's `goBack()`) | is dropped | is dropped | goes on, and its page is shown |
+
+So the page was taken for one that stays, and took a press: an order was sent twice, by a
+test that had been here since this decision, as soon as it ran in that Firefox. The page
+cannot tell the two rows apart there: the signal, its reason and the `navigate` of going
+back come in one task, in one order, in both. **So Firefox is not believed of either**, and
+Chromium is, by its `navigator.userAgentData`, which no other engine has, and which it has
+where the page is served securely. Anywhere else the page is held until the next is shown,
+or, where none is, until a link is followed in it.
+
+Of the two mistakes this is the smaller. A reader of Firefox who goes back by its button
+finds that the page takes no press, as with an older Firefox. After an order it takes one
+again in two minutes, or, where the runtime had read the answer and it is a page, once a
+link is followed. The other mistake was a second order. It is the same after Forward, and
+where a script goes back and the load is then stopped.
+
+A load that is stopped is the same in Chromium and Firefox now, and the page takes presses.
+Firefox also answers a command in flight as it begins to load a page, where the command is
+sent with `keepalive`, as each is while it and the page's others sent so, and not yet
+answered, come to no more than 64 KiB. One more test runs in it for that.
+
+An independent review measured this in 225 runs: 25 things done meanwhile, for a link, an
+order's page and a page read again, in the three, with the runtime's own functions in a
+page of the review's. No press was taken in them while a load went on.

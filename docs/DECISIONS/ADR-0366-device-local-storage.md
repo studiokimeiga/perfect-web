@@ -1119,6 +1119,31 @@ the candidate before it landed and are kept as written. The
 [acceptance record](../diagnostics/train-12/acceptance-record-2026-10-21.md)
 states what the landing's evidence does and does not prove.
 
+## The browser proof read against Playwright 1.66.1 (2026-12-26)
+
+`scripts/device_browser_protocol.py` refuses a Playwright it was not checked
+on, and its check of 1.66.1 failed: a matcher asked of a page already closed
+gives a mismatch's result (`Received: ""`), where 1.58.0 threw. By the proof
+above that was a comparison, so a browser that went away would have counted as
+a control caught. 1.58.0 already did the same for a page that had crashed, or
+that closed or crashed while the matcher waited, and nothing asked it.
+
+A matcher that waits says when it reached its deadline (`timeout`, beside its
+`log`). One that ended sooner compared nothing to the end, whatever result it
+has: `assertion-expect.mjs` now gives it no proof. The same rule refuses a
+locator that names two elements, which is an error in the test. Five native
+cases hold it (closed and crashed, each before the matcher and while it waits,
+and two elements), and a mutant that takes such a result as proof is caught.
+
+The rule first let through a result with no `log` at all, as a comparison of
+values has none. So has a matcher that waited and compared nothing: an ARIA
+snapshot of a crashed page, and a URL asked by a function of a page closed or
+crashed (found by the review of 2026-12-27; no suite under this proof uses
+either). A matcher that waits is now proof only where it has both a `log` and a
+`timeout`. A URL asked by a function has neither even where it did compare, so
+it never is. Three more native cases hold it, one shows an ARIA snapshot's own
+mismatch is still proof, and a mutant with the first rule is caught.
+
 ## Amended, 2026-12-30: a value given to a view that keeps it
 
 ADR-0483: PW6804 is told at the prop where a view, itself or through one it uses, keeps

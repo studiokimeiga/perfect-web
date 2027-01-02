@@ -202,7 +202,8 @@ CI's per-host time is not measured here; train-11's verify will show it.
 
 - Playwright's `playwright/lib/program`, `common/configLoader` and
   `common/process.js` are implementation, not API: the planner refuses any
-  version but 1.58.0, and an upgrade needs this module reviewed and its
+  version but the one it was read against (1.58.0 then, 1.66.1 since
+  2026-12-26), and an upgrade needs this module reviewed and its
   native tests run.
 - Collection and execution are separate processes. A spec that registered
   different tests when listed than when run would be planned wrong; the
@@ -324,3 +325,28 @@ inventory, and zero skipped/cancelled/todo cases were checked. The Python
 host-map consumer, Node syntax check, and mutation-anchor check also pass.
 This is targeted proof; the complete 54-control campaign remains due on
 the combined hosted source. The failed historical report is retained.
+
+## Read against Playwright 1.66.1 (2026-12-26)
+
+The planner refuses any version it was not read against, and was read against
+1.66.1 for the upgrade from 1.58.0 (WebKit bug 308691,
+[the record](../diagnostics/webkit-308691-2026-12-26.md)). Three things it uses
+had moved or were new:
+
+- Playwright's own modules are bundled. The configuration's lookup is
+  `playwright/lib/common`'s `configLoader`, and a worker's entry is
+  `lib/worker/workerProcessEntry.js`, which starts itself, where 1.58's
+  `lib/common/process.js` was told what to start.
+- `--add-reporter` adds a reporter to the configuration's. The collection is a
+  second Playwright process with the caller's own arguments, so an added
+  reporter would have reported there too, before the run. The collection now
+  drops it, as it replaces `--reporter`. A native test and a mutant hold it.
+- `--shuffle` orders the tests after a shard is taken, so what is selected is
+  the same in both processes.
+- A reporter may now leave tests out before the run (`preprocess`). The
+  collection runs without the caller's reporters, so one that did would run
+  fewer tests than were planned for: hosts started for nothing, and none
+  missing. None here does.
+
+The native tests' fixtures take their directory's real path: macOS's temporary
+directory is a link, and there the tests failed on 1.58.0 too.

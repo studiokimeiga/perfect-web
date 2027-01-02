@@ -263,49 +263,58 @@ test("a handler this build did not compile is refused, whatever the document say
   await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
 });
 
-test("a handler that fails to load is visible and recoverable", async ({ page }) => {
-  // The failure a user would otherwise experience as "the button does
-  // nothing". It must be visible on the element and it must not be permanent:
-  // the next press retries.
-  await ready(page);
-  const ids = await identities(page);
-  const uncaught = [];
-  page.on("pageerror", (e) => uncaught.push(e.message));
+const unreadable = { status: 200, contentType: "text/javascript", body: "export const = ;" };
 
-  let failures = 0;
-  await page.route(`**/handler/${ids.add_to_cart}.mjs*`, async (route) => {
-    failures++;
-    if (failures === 1) await route.abort("failed");
-    else await route.continue();
+// Two ways to fail, since what a browser keeps of one differs (A-016): only the
+// second shows, in every engine, that the retry asks for another specifier.
+for (const [how, fault] of [
+  ["fails to load", (route) => route.abort("failed")],
+  ["cannot be read", (route) => route.fulfill(unreadable)],
+]) {
+  test(`a handler that ${how} is visible and recoverable`, async ({ page }) => {
+    // The failure a user would otherwise experience as "the button does
+    // nothing". It must be visible on the element and it must not be permanent:
+    // the next press retries.
+    await ready(page);
+    const ids = await identities(page);
+    const uncaught = [];
+    page.on("pageerror", (e) => uncaught.push(e.message));
+
+    let failures = 0;
+    await page.route(`**/handler/${ids.add_to_cart}.mjs*`, async (route) => {
+      failures++;
+      if (failures === 1) await fault(route);
+      else await route.continue();
+    });
+
+    const button = page.locator("#menu button").first();
+    await button.click();
+    await expect(button, "the failure is on the element").toHaveAttribute(
+      "data-pw-handler-error",
+      "failed",
+    );
+    // And told beside it (ADR-0302).
+    await expect(page.locator("#menu .pw-refusal").first()).toHaveText(
+      "This did not work. Try again.",
+    );
+    await expect(page.locator("#cart-count"), "and nothing happened").toHaveText("0");
+    // And the developer is told, as of an error nothing caught (ADR-0431): once.
+    await expect.poll(() => uncaught.length).toBe(1);
+
+    // Recoverable: the failed load was forgotten, so pressing again retries.
+    //
+    // The retry asks for a different specifier — `?attempt=1` — because a
+    // browser's module map may keep a FAILURE, and re-importing the same
+    // specifier then returns the same rejected promise forever (A-016). Hence
+    // the `*` on the route glob: without it the retry is invisible to this
+    // instrument and the test reports "no refetch" for a page that refetched.
+    await button.click();
+    await expect(page.locator("#cart-count")).toHaveText("1");
+    expect(failures, "the second press really did refetch").toBe(2);
+    expect(uncaught.length, "and the press that worked told nothing").toBe(1);
+    await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
   });
-
-  const button = page.locator("#menu button").first();
-  await button.click();
-  await expect(button, "the failure is on the element").toHaveAttribute(
-    "data-pw-handler-error",
-    "failed",
-  );
-  // And told beside it (ADR-0302).
-  await expect(page.locator("#menu .pw-refusal").first()).toHaveText(
-    "This did not work. Try again.",
-  );
-  await expect(page.locator("#cart-count"), "and nothing happened").toHaveText("0");
-  // And the developer is told, as of an error nothing caught (ADR-0431): once.
-  await expect.poll(() => uncaught.length).toBe(1);
-
-  // Recoverable: the failed load was forgotten, so pressing again retries.
-  //
-  // The retry asks for a different specifier — `?attempt=1` — because the
-  // browser's module map caches FAILURES, and re-importing the same specifier
-  // returns the same rejected promise forever. Hence the `*` on the route
-  // glob: without it the retry is invisible to this instrument and the test
-  // reports "no refetch" for a page that refetched.
-  await button.click();
-  await expect(page.locator("#cart-count")).toHaveText("1");
-  expect(failures, "the second press really did refetch").toBe(2);
-  expect(uncaught.length, "and the press that worked told nothing").toBe(1);
-  await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
-});
+}
 
 test("focus survives a delayed attachment", async ({ page }) => {
   // Lazy loading introduces a wait between the press and the effect. If the

@@ -4,13 +4,15 @@ within the deadline, and a load that failed is not kept.
 
 Each mutant undoes one piece: a handler's module, or the page's speculation
 module, waited for without a deadline; a failed speculation load kept, or
-asked for again under the same specifier, which the browser keeps failed; a
+asked for again under the same specifier, which a browser may keep failed; a
 speculation load a press gave up waiting for asked for again under the same
 specifier, which the browser keeps in flight; a failed renderer load kept; a
 press whose speculation cannot load failed rather than sent unspeculated; a
 renderer load a press gave up on kept; a module's load timed by a send's
 deadline; a page's computed values kept failed, or asked for again under the
-same specifier.
+same specifier. Chromium keeps a module that came and could not be read, and
+since Playwright 1.66.1 not one that never came (A-016), so the last is told
+apart by the first of those alone.
 
 Since the first press's review (2026-11-06) a load is shared, by a warm-up
 and by each press that asks while it is in flight, and each press waits for

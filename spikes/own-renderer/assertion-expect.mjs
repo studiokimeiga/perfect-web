@@ -3,10 +3,21 @@
 // native comparator, error, stack and retry behavior; only a cause is added.
 import { expect as playwrightExpect } from "@playwright/test";
 
-function proven(error, name, isNot) {
+// A matcher that asks a page waits, and has compared only where it kept a `log`
+// of the wait and reached its deadline (`timeout`). One that ended sooner did
+// not: its page had closed or crashed, or its locator named two elements.
+// Playwright 1.66 gives each of those a mismatch's result, as 1.58 did a crashed
+// page's (1.58 threw for a page closed before the matcher began). None of them
+// is a comparison, so none is proof that a control was caught. A few matchers
+// keep no log when their page goes (an ARIA snapshot's), or ever (a URL's asked
+// by a function): nothing tells their mismatch from a page that went, so it is
+// no proof either.
+const compared = (result, waited) => !waited || (Array.isArray(result.log) && result.timeout !== undefined);
+
+function proven(error, name, isNot, waited) {
   const result = error instanceof Error && error.matcherResult;
   if (result && result.name === name && typeof result.pass === "boolean"
-      && result.pass === isNot && /^[a-f0-9]{64}$/.test(process.env.PW_ASSERTION_NONCE ?? "")) {
+      && result.pass === isNot && compared(result, waited) && /^[a-f0-9]{64}$/.test(process.env.PW_ASSERTION_NONCE ?? "")) {
     // TestError publicly preserves Error.cause. The completed expect step has
     // already been serialized; the reporter pairs its message/stack with this
     // final error. Preserve any existing cause beneath the proof marker.
@@ -29,9 +40,10 @@ function matchers(target, isNot = false) {
       return (...args) => {
         try {
           const result = Reflect.apply(matcher, object, args);
+          // This file's own poll answers only a comparison it completed.
           return result && typeof result.then === "function"
-            ? result.catch(error => proven(error, name, isNot)) : result;
-        } catch (error) { return proven(error, name, isNot); }
+            ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        } catch (error) { return proven(error, name, isNot, false); }
       };
     },
   });

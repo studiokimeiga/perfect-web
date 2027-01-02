@@ -1,6 +1,6 @@
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 
-// Public Playwright 1.58 Reporter/TestResult/TestStep APIs. Like host-plan's
+// Public Playwright 1.66 Reporter/TestResult/TestStep APIs. Like host-plan's
 // collector, publish only at onExit: reporter exceptions are otherwise swallowed.
 const signature = (error) => JSON.stringify([error?.message, error?.stack]);
 export function bodyAssertions(result) {

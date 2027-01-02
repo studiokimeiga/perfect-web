@@ -142,3 +142,12 @@ by that. ADR-0444's pacing stands.
 - **`scripts/read_again_mutations.py`**, 66 mutants, each killed.
 
 `just e14-read-again` records them.
+
+## 2026-12-27: Chromium fills a region in a document it reads
+
+Playwright 1.66.1's Chromium (161) fills a region that came after the body as it
+reads the document, one this page asked for among them, so there `fillStreams`
+finds nothing left to do (ADR-0148 has which engines do). The mutant "a region
+that came after the body is not in its place" ran in Chromium alone and survived
+in CI (run 52071255859). `scripts/read_again_mutations.py` now runs in Chromium
+and Firefox, where the runtime fills it.

@@ -1,75 +1,79 @@
 ADR-0366 - native browser assertion provenance
 
 produced by: just e14-browser-assertions
-commit: 83ad1ab1f92c0bc4377dfc72df28643828771bb5
-ci: https://github.com/studiokimeiga/perfect-web/actions/runs/43929087203 (Ubuntu 24.04.5 LTS on GitHub Actions, x86_64)
+commit: b7ccaf329f635895ffe9d95b883c78cd8d77b9f0
 green: native exit 0, valid=True, expected=True
 assertion: native exit 1, valid=True, expected=True
 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-ldrm3iso/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-ldrm3iso/fixture.spec.mjs:61:8 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-halnztpo/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-halnztpo/fixture.spec.mjs:70:8 › witness 
 
-    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+    Error: expect(received).toBe(expected) // Object.is equality
 
-    Expected: [32m2[39m
-    Received: [31m1[39m
+    Expected: 2
+    Received: 1
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
 
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at witness (/tmp/pw-browser-protocol-ldrm3iso/fixture.spec.mjs:10:39)
-    [cause]: Error: PW_ASSERTION:05951186d5a47307ee7baf1626e745e80072ff09d1de3faaa40d23e1507b9484
-        at proven (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:13:19)
-        at Proxy.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:34:34)
-        at witness (/tmp/pw-browser-protocol-ldrm3iso/fixture.spec.mjs:10:39)
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-halnztpo/fixture.spec.mjs:11:39)
+    [cause]: Error: PW_ASSERTION:852334d4059687d6304f4c6a5749feff586ebac82afc54cc244ade4f2ad9cb76
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at Proxy.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:46:34)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-halnztpo/fixture.spec.mjs:11:39)
+
+    Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-ldrm3iso/fixture.spec.mjs:61:8 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-halnztpo/fixture.spec.mjs:70:8 › witness 
 
 customMessage: native exit 1, valid=True, expected=True
 not: native exit 1, valid=True, expected=True
 locator: native exit 1, valid=True, expected=True
+aria: native exit 1, valid=True, expected=True
 pollGreen: native exit 0, valid=True, expected=True
 poll: native exit 1, valid=True, expected=True
 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-6sh03no2/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-6sh03no2/fixture.spec.mjs:61:8 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-r3pp2tsb/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-r3pp2tsb/fixture.spec.mjs:70:8 › witness 
 
-    Error: Expected: [32m"stale"[39m
-    Received: [31m"fresh"[39m
+    Error: Expected: "stale"
+    Received: "fresh"
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
 
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toBePolled (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at Object.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:96:81)
-        at witness (/tmp/pw-browser-protocol-6sh03no2/fixture.spec.mjs:14:66)
-    [cause]: Error: PW_ASSERTION:cf644473e583ec4c29772d944c679778f64c5ef3608b7bcbfea84153afb626cf
-        at proven (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:13:19)
-        at /home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:33:37
-        at witness (/tmp/pw-browser-protocol-6sh03no2/fixture.spec.mjs:14:24)
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toBePolled (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at Object.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:108:81)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-r3pp2tsb/fixture.spec.mjs:15:66)
+    [cause]: Error: PW_ASSERTION:0e36779c1e8bc63ec53d31b12dc01fae1e2e1a8498793c97c642f9525855e6b3
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:45:37
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-r3pp2tsb/fixture.spec.mjs:15:24)
+
+    Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-6sh03no2/fixture.spec.mjs:61:8 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-r3pp2tsb/fixture.spec.mjs:70:8 › witness 
 
 pollNaN: native exit 0, valid=True, expected=True
 pollSignedZero: native exit 1, valid=True, expected=True
@@ -79,53 +83,67 @@ closed: native exit 1, valid=False, expected=False
 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-j9yo7ba2/fixture.spec.mjs:56:3 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-j9yo7ba2/fixture.spec.mjs:56:3 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-i44xdz9n/fixture.spec.mjs:57:3 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-i44xdz9n/fixture.spec.mjs:57:3 › witness 
 
-    Error: expect.toHaveText: Target page, context or browser has been closed
+    Error: expect(locator).toHaveText(expected) failed
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
+    Locator:  locator('p')
+    Expected: "expected"
+    Received: ""
 
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toHaveText (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at /tmp/pw-browser-protocol-j9yo7ba2/fixture.spec.mjs:59:70
-
-
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-j9yo7ba2/fixture.spec.mjs:56:3 › witness ──────────
-
-invalidMatcher: native exit 1, valid=False, expected=False
-
-Running 1 test using 1 worker
-
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-nkgfy1hs/fixture.spec.mjs:56:3 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-nkgfy1hs/fixture.spec.mjs:56:3 › witness ─────────
-
-    Error: toHaveText can be only used with Locator object
-
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
-
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
-         |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toHaveText (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at /tmp/pw-browser-protocol-nkgfy1hs/fixture.spec.mjs:59:70
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toHaveText (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-i44xdz9n/fixture.spec.mjs:66:80
 
     Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-nkgfy1hs/fixture.spec.mjs:56:3 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-i44xdz9n/fixture.spec.mjs:57:3 › witness 
+
+closedWaiting: native exit 1, valid=False, expected=False
+crashed: native exit 1, valid=False, expected=False
+crashedWaiting: native exit 1, valid=False, expected=False
+ariaCrashed: native exit 1, valid=False, expected=False
+urlCrashed: native exit 1, valid=False, expected=False
+urlClosed: native exit 1, valid=False, expected=False
+twoElements: native exit 1, valid=False, expected=False
+invalidMatcher: native exit 1, valid=False, expected=False
+
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-kt3lxt_p/fixture.spec.mjs:57:3 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-kt3lxt_p/fixture.spec.mjs:57:3 › witness 
+
+    Error: toHaveText can be only used with Locator object, was called with 42
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
+         |                                  ^
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toHaveText (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-kt3lxt_p/fixture.spec.mjs:66:80
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-kt3lxt_p/fixture.spec.mjs:57:3 › witness 
 
 pollCallback: native exit 1, valid=False, expected=False
 pollAssertCallback: native exit 1, valid=False, expected=False
@@ -141,11 +159,14 @@ skipped: native exit 0, valid=False, expected=False
 retry: native exit 0, valid=False, expected=False
 soft: native exit 1, valid=False, expected=False
 unwrapped: native exit 1, valid=False, expected=False
-27 of 27 native Playwright producer cases agree
-structured instrument receipts: /tmp/pw-browser-proof-controls-4f5m2jai
+35 of 35 native Playwright producer cases agree
+structured instrument receipts: /var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-proof-controls-0kep_ahb
+test_a_matcher_that_kept_no_log_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_a_matcher_that_kept_no_log_is_not_a_comparison) ... ok
 test_closed_browser_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_closed_browser_is_not_a_comparison) ... ok
+test_crashed_page_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_crashed_page_is_not_a_comparison) ... ok
 test_final_poll_interval_never_restarts_an_early_callback (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback) ... ok
 test_invalid_matcher_api_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_invalid_matcher_api_is_not_a_comparison) ... ok
+test_locator_of_two_elements_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_locator_of_two_elements_is_not_a_comparison) ... ok
 test_missing_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_missing_native_proof_is_refused) ... ok
 test_native_cause_is_preserved_under_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof) ... ok
 test_native_comparisons_messages_and_negation_produce_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_comparisons_messages_and_negation_produce_proof) ... ok
@@ -156,26 +177,26 @@ test_poll_preserves_object_is_and_completed_mismatches (scripts.tests.test_brows
 test_stale_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_stale_native_proof_is_refused) ... ok
 
 ----------------------------------------------------------------------
-Ran 11 tests in 24.332s
+Ran 14 tests in 23.005s
 
 OK
 
-baseline: 11 passed, 0 failed
+baseline: 14 passed, 0 failed
 test_missing_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_missing_native_proof_is_refused) ... FAIL
 
 ======================================================================
 FAIL: test_missing_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_missing_native_proof_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
     return self.checked(original(*args, **kwargs), identity + ' body')
                         ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 64, in test_missing_native_proof_is_refused
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 80, in test_missing_native_proof_is_refused
     self.assertIsNone(self.fixture('unproven'))
 AssertionError: {'schema': 1, 'complete': True, 'nonce': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tests': [['one', 'failed']], 'inventory': ['one']} is not None
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.020s
+Ran 1 test in 0.037s
 
 FAILED (failures=1)
 
@@ -186,15 +207,15 @@ test_stale_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.B
 FAIL: test_stale_native_proof_is_refused (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_stale_native_proof_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
     return self.checked(original(*args, **kwargs), identity + ' body')
                         ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 68, in test_stale_native_proof_is_refused
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 84, in test_stale_native_proof_is_refused
     self.assertIsNone(self.fixture('staleProof'))
 AssertionError: {'schema': 1, 'complete': True, 'nonce': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'tests': [['one', 'failed']], 'inventory': ['one']} is not None
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.021s
+Ran 1 test in 0.038s
 
 FAILED (failures=1)
 
@@ -205,12 +226,12 @@ test_closed_browser_is_not_a_comparison (scripts.tests.test_browser_assertion_pr
 FAIL: test_closed_browser_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_closed_browser_is_not_a_comparison)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
     return self.checked(original(*args, **kwargs), identity + ' body')
                         ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 31, in test_closed_browser_is_not_a_comparison
-    self.case('closed', False)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 33, in test_closed_browser_is_not_a_comparison
+    self.case(mode, False)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
     self.assertEqual((result.valid, result.failed), (valid, failed), output)
 AssertionError: Tuples differ: (True, 1) != (False, 0)
 
@@ -222,34 +243,41 @@ False
 + (False, 0) : 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-dmdnc_q9/fixture.spec.mjs:56:3 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-dmdnc_q9/fixture.spec.mjs:56:3 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-l9jzoa_0/fixture.spec.mjs:57:3 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-l9jzoa_0/fixture.spec.mjs:57:3 › witness 
 
-    Error: expect.toHaveText: Target page, context or browser has been closed
+    Error: expect(locator).toHaveText(expected) failed
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:30
+    Locator:  locator('p')
+    Expected: "expected"
+    Received: ""
 
-      28 |       return (...args) => {
-      29 |         try {
-    > 30 |           const result = Reflect.apply(matcher, object, args);
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:41
+
+      39 |       return (...args) => {
+      40 |         try {
+    > 41 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      31 |           return result && typeof result.then === "function"
-      32 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      33 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toHaveText (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:30:34)
-        at /tmp/pw-browser-protocol-dmdnc_q9/fixture.spec.mjs:59:70
-    [cause]: Error: PW_ASSERTION:9cd55c301cc519357b7efd6e5336e5dfde7a97fa4be6de93d8318c7144ce9445
-        at proven (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:12:19)
-        at /home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:32:37
-        at /tmp/pw-browser-protocol-dmdnc_q9/fixture.spec.mjs:59:5
+      42 |           // This file's own poll answers only a comparison it completed.
+      43 |           return result && typeof result.then === "function"
+      44 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toHaveText (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:41:34)
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-l9jzoa_0/fixture.spec.mjs:66:80
+    [cause]: Error: PW_ASSERTION:be7cbc1e103d3cc8da5bacb3cce63e601ca9facba8702d4225af3a887ce8ecb4
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:23:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:44:37
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-l9jzoa_0/fixture.spec.mjs:68:5
+
+    Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-dmdnc_q9/fixture.spec.mjs:56:3 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-l9jzoa_0/fixture.spec.mjs:57:3 › witness 
 
 
 ----------------------------------------------------------------------
-Ran 1 test in 1.722s
+Ran 1 test in 1.058s
 
 FAILED (failures=1)
 
@@ -260,12 +288,12 @@ test_native_comparisons_messages_and_negation_produce_proof (scripts.tests.test_
 FAIL: test_native_comparisons_messages_and_negation_produce_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_comparisons_messages_and_negation_produce_proof)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
     return self.checked(original(*args, **kwargs), identity + ' body')
                         ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 23, in test_native_comparisons_messages_and_negation_produce_proof
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 23, in test_native_comparisons_messages_and_negation_produce_proof
     self.case(mode, True, 1)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
     self.assertEqual((result.valid, result.failed), (valid, failed), output)
 AssertionError: Tuples differ: (False, 0) != (True, 1)
 
@@ -277,220 +305,50 @@ True
 + (True, 1) : 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-6vozzk88/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-6vozzk88/fixture.spec.mjs:61:8 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-hu582gpm/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-hu582gpm/fixture.spec.mjs:70:8 › witness 
 
-    Error: [2mexpect([22m[31mreceived[39m[2m).[22mnot[2m.[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+    Error: expect(received).not.toBe(expected) // Object.is equality
 
-    Expected: not [32m1[39m
+    Expected: not 1
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
 
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at witness (/tmp/pw-browser-protocol-6vozzk88/fixture.spec.mjs:12:37)
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-hu582gpm/fixture.spec.mjs:13:37)
+
+    Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-6vozzk88/fixture.spec.mjs:61:8 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-hu582gpm/fixture.spec.mjs:70:8 › witness 
 
 
 ----------------------------------------------------------------------
-Ran 1 test in 4.744s
+Ran 1 test in 2.629s
 
 FAILED (failures=1)
 
 negated comparisons lose native proof: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_comparisons_messages_and_negation_produce_proof (1 assertion methods fail)
-test_native_cause_is_preserved_under_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof) ... FAIL
+test_crashed_page_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_crashed_page_is_not_a_comparison) ... FAIL
 
 ======================================================================
-FAIL: test_native_cause_is_preserved_under_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof)
+FAIL: test_crashed_page_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_crashed_page_is_not_a_comparison)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
     return self.checked(original(*args, **kwargs), identity + ' body')
                         ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 52, in test_native_cause_is_preserved_under_proof
-    self.case('cause', True, 1)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 19, in case
-    self.assertEqual((result.valid, result.failed), (valid, failed), output)
-AssertionError: Tuples differ: (False, 0) != (True, 1)
-
-First differing element 0:
-False
-True
-
-- (False, 0)
-+ (True, 1) : 
-Running 1 test using 1 worker
-
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-cqyp2mp4/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-cqyp2mp4/fixture.spec.mjs:61:8 › witness ─────────
-
-    Error: native cause was lost
-
-      41 |     try { expect(1).toBe(2); }
-      42 |     catch (error) {
-    > 43 |       if (error.cause?.cause !== original) throw new Error('native cause was lost');
-         |                                                  ^
-      44 |       throw error;
-      45 |     } finally { delete Error.prototype.cause; }
-      46 |   }
-        at witness (/tmp/pw-browser-protocol-cqyp2mp4/fixture.spec.mjs:43:50)
-
-
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-cqyp2mp4/fixture.spec.mjs:61:8 › witness ──────────
-
-
-----------------------------------------------------------------------
-Ran 1 test in 1.592s
-
-FAILED (failures=1)
-
-native error causes are discarded: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof (1 assertion methods fail)
-test_poll_preserves_object_is_and_completed_mismatches (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches) ... FAIL
-
-======================================================================
-FAIL: test_poll_preserves_object_is_and_completed_mismatches (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
-    return self.checked(original(*args, **kwargs), identity + ' body')
-                        ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 39, in test_poll_preserves_object_is_and_completed_mismatches
-    self.case(mode, True, failed)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 18, in case
-    self.assertEqual(code, 0 if mode in ('green', 'pollGreen', 'pollNaN') else 1, output)
-AssertionError: 1 != 0 : 
-Running 1 test using 1 worker
-
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-gyigixyg/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-gyigixyg/fixture.spec.mjs:61:8 › witness ─────────
-
-    Error: Expected: [32mNaN[39m
-    Received: [31mNaN[39m
-
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
-
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
-         |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toBePolled (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at Object.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:96:81)
-        at witness (/tmp/pw-browser-protocol-gyigixyg/fixture.spec.mjs:15:65)
-    [cause]: Error: PW_ASSERTION:c94fb672b55793275039a76afc8d064fde09ccb382b6566fc80abec50afa7ef6
-        at proven (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:13:19)
-        at /home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:33:37
-        at witness (/tmp/pw-browser-protocol-gyigixyg/fixture.spec.mjs:15:27)
-
-
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-gyigixyg/fixture.spec.mjs:61:8 › witness ──────────
-
-
-----------------------------------------------------------------------
-Ran 1 test in 4.845s
-
-FAILED (failures=1)
-
-poll equality uses ordinary numeric equality: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches (1 assertion methods fail)
-test_poll_callback_errors_are_not_assertion_results (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results) ... FAIL
-
-======================================================================
-FAIL: test_poll_callback_errors_are_not_assertion_results (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
-    return self.checked(original(*args, **kwargs), identity + ' body')
-                        ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 46, in test_poll_callback_errors_are_not_assertion_results
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 38, in test_crashed_page_is_not_a_comparison
     self.case(mode, False)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 18, in case
-    self.assertEqual(code, 0 if mode in ('green', 'pollGreen', 'pollNaN') else 1, output)
-AssertionError: 0 != 1 : 
-Running 1 test using 1 worker
-
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-5jjvhe0x/fixture.spec.mjs:61:8 › witness
-[1A[2K  1 passed (820ms)
-
-
-----------------------------------------------------------------------
-Ran 1 test in 1.584s
-
-FAILED (failures=1)
-
-callback exceptions become observed mismatches: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results (1 assertion methods fail)
-test_final_poll_interval_never_restarts_an_early_callback (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback) ... FAIL
-
-======================================================================
-FAIL: test_final_poll_interval_never_restarts_an_early_callback (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
-    return self.checked(original(*args, **kwargs), identity + ' body')
-                        ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 42, in test_final_poll_interval_never_restarts_an_early_callback
-    self.case('pollEarlyTimer', True, 1)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 19, in case
-    self.assertEqual((result.valid, result.failed), (valid, failed), output)
-AssertionError: Tuples differ: (False, 0) != (True, 1)
-
-First differing element 0:
-False
-True
-
-- (False, 0)
-+ (True, 1) : 
-Running 1 test using 1 worker
-
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-gk4d9d11/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-gk4d9d11/fixture.spec.mjs:61:8 › witness ─────────
-
-    Error: a final clamped sleep restarted the callback
-
-      28 |     } finally {
-      29 |       globalThis.setTimeout = originalTimer;
-    > 30 |       if (calls !== 1) throw new Error('a final clamped sleep restarted the callback');
-         |                              ^
-      31 |     }
-      32 |   }
-      33 |   if (mode === 'pollCallback') await expect.poll(() => { throw new Error('callback failure'); }, polling).toBe(undefined);
-        at witness (/tmp/pw-browser-protocol-gk4d9d11/fixture.spec.mjs:30:30)
-
-
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-gk4d9d11/fixture.spec.mjs:61:8 › witness ──────────
-
-
-----------------------------------------------------------------------
-Ran 1 test in 1.610s
-
-FAILED (failures=1)
-
-a final clamped interval restarts the poll callback: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback (1 assertion methods fail)
-test_pending_poll_callback_is_not_a_mismatch (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch) ... FAIL
-
-======================================================================
-FAIL: test_pending_poll_callback_is_not_a_mismatch (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch)
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "/home/runner/work/perfect-web/perfect-web/scripts/unittest_producer.py", line 302, in body
-    return self.checked(original(*args, **kwargs), identity + ' body')
-                        ^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 49, in test_pending_poll_callback_is_not_a_mismatch
-    self.case('pollPending', False)
-  File "/home/runner/work/perfect-web/perfect-web/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
     self.assertEqual((result.valid, result.failed), (valid, failed), output)
 AssertionError: Tuples differ: (True, 1) != (False, 0)
 
@@ -502,39 +360,352 @@ False
 + (False, 0) : 
 Running 1 test using 1 worker
 
-[1A[2K[1/1] ../../../../../../../tmp/pw-browser-protocol-pfqq1k1b/fixture.spec.mjs:61:8 › witness
-[1A[2K  1) ../../../../../../../tmp/pw-browser-protocol-pfqq1k1b/fixture.spec.mjs:61:8 › witness ─────────
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-16mxl6bi/fixture.spec.mjs:57:3 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-16mxl6bi/fixture.spec.mjs:57:3 › witness 
 
-    Error: Expected: [32m1[39m
-    Received: [31mundefined[39m
+    Error: expect(locator).toHaveText(expected) failed
 
-       at ../../home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31
+    Locator: locator('p')
+    Expected: "expected"
+    Error: Target crashed 
 
-      29 |       return (...args) => {
-      30 |         try {
-    > 31 |           const result = Reflect.apply(matcher, object, args);
+    Call log:
+      - Expect "toHaveText" locator('p') with timeout 20000ms
+      - waiting for locator('p')
+      - Target crashed
+
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
          |                                  ^
-      32 |           return result && typeof result.then === "function"
-      33 |             ? result.catch(error => proven(error, name, isNot)) : result;
-      34 |         } catch (error) { return proven(error, name, isNot); }
-        at Proxy.toBePolled (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:31:34)
-        at Object.toBe (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:95:81)
-        at witness (/tmp/pw-browser-protocol-pfqq1k1b/fixture.spec.mjs:35:87)
-    [cause]: Error: PW_ASSERTION:abd2430750edb963d68d15aa44b255e38f99c94c4456fc18b9c661ec96f9ef6a
-        at proven (/home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:13:19)
-        at /home/runner/work/perfect-web/perfect-web/spikes/own-renderer/assertion-expect.mjs:33:37
-        at witness (/tmp/pw-browser-protocol-pfqq1k1b/fixture.spec.mjs:35:31)
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toHaveText (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-16mxl6bi/fixture.spec.mjs:66:80
+    [cause]: Error: PW_ASSERTION:bac16dbaffbb1518d15dc20210d19130758926e76e20086c9431b5c4dcd61d23
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:45:37
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-16mxl6bi/fixture.spec.mjs:68:5
+
+    Error Context: test-results/fixture-witness/error-context.md
 
 
-[1A[2K  1 failed
-    ../../../../../../../tmp/pw-browser-protocol-pfqq1k1b/fixture.spec.mjs:61:8 › witness ──────────
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-16mxl6bi/fixture.spec.mjs:57:3 › witness 
 
 
 ----------------------------------------------------------------------
-Ran 1 test in 1.688s
+Ran 1 test in 1.015s
+
+FAILED (failures=1)
+
+a matcher its page cut short is taken as a comparison: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_crashed_page_is_not_a_comparison (1 assertion methods fail)
+test_a_matcher_that_kept_no_log_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_a_matcher_that_kept_no_log_is_not_a_comparison) ... FAIL
+
+======================================================================
+FAIL: test_a_matcher_that_kept_no_log_is_not_a_comparison (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_a_matcher_that_kept_no_log_is_not_a_comparison)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 43, in test_a_matcher_that_kept_no_log_is_not_a_comparison
+    self.case(mode, False)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+    self.assertEqual((result.valid, result.failed), (valid, failed), output)
+AssertionError: Tuples differ: (True, 1) != (False, 0)
+
+First differing element 0:
+True
+False
+
+- (True, 1)
++ (False, 0) : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-69nv14ha/fixture.spec.mjs:57:3 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-69nv14ha/fixture.spec.mjs:57:3 › witness 
+
+    Error: expect(locator).toMatchAriaSnapshot(expected) failed
+
+    Locator: locator('body')
+    Expected: "- heading \"expected\""
+    Error: Target crashed 
+
+    Call log:
+      - Expect "toMatchAriaSnapshot" locator('body') with timeout 20000ms
+      - waiting for locator('body')
+      - Target crashed
+
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
+         |                                  ^
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toMatchAriaSnapshot (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at /private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-69nv14ha/fixture.spec.mjs:64:70
+    [cause]: Error: PW_ASSERTION:4c6d67cc33c854db1b9a2e06e109b94b1a2816aa087a02381ac6f5a346ae16d4
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:45:37
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-69nv14ha/fixture.spec.mjs:57:3 › witness 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 1.297s
+
+FAILED (failures=1)
+
+a matcher that kept no log of its wait is taken as a comparison: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_a_matcher_that_kept_no_log_is_not_a_comparison (1 assertion methods fail)
+test_native_cause_is_preserved_under_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof) ... FAIL
+
+======================================================================
+FAIL: test_native_cause_is_preserved_under_proof (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 68, in test_native_cause_is_preserved_under_proof
+    self.case('cause', True, 1)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+    self.assertEqual((result.valid, result.failed), (valid, failed), output)
+AssertionError: Tuples differ: (False, 0) != (True, 1)
+
+First differing element 0:
+False
+True
+
+- (False, 0)
++ (True, 1) : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-gyljh0te/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-gyljh0te/fixture.spec.mjs:70:8 › witness 
+
+    Error: native cause was lost
+
+      42 |     try { expect(1).toBe(2); }
+      43 |     catch (error) {
+    > 44 |       if (error.cause?.cause !== original) throw new Error('native cause was lost');
+         |                                                  ^
+      45 |       throw error;
+      46 |     } finally { delete Error.prototype.cause; }
+      47 |   }
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-gyljh0te/fixture.spec.mjs:44:50)
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-gyljh0te/fixture.spec.mjs:70:8 › witness 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.883s
+
+FAILED (failures=1)
+
+native error causes are discarded: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_native_cause_is_preserved_under_proof (1 assertion methods fail)
+test_poll_preserves_object_is_and_completed_mismatches (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches) ... FAIL
+
+======================================================================
+FAIL: test_poll_preserves_object_is_and_completed_mismatches (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 55, in test_poll_preserves_object_is_and_completed_mismatches
+    self.case(mode, True, failed)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 18, in case
+    self.assertEqual(code, 0 if mode in ('green', 'pollGreen', 'pollNaN') else 1, output)
+AssertionError: 1 != 0 : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-ilc2vznp/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-ilc2vznp/fixture.spec.mjs:70:8 › witness 
+
+    Error: Expected: NaN
+    Received: NaN
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
+         |                                  ^
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toBePolled (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at Object.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:108:81)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-ilc2vznp/fixture.spec.mjs:16:65)
+    [cause]: Error: PW_ASSERTION:83a3ab04c52de0e20352f7a78e5aff77a0859d5ada9a3606a1715ed3906c2167
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:45:37
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-ilc2vznp/fixture.spec.mjs:16:27)
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-ilc2vznp/fixture.spec.mjs:70:8 › witness 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 2.658s
+
+FAILED (failures=1)
+
+poll equality uses ordinary numeric equality: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_preserves_object_is_and_completed_mismatches (1 assertion methods fail)
+test_poll_callback_errors_are_not_assertion_results (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results) ... FAIL
+
+======================================================================
+FAIL: test_poll_callback_errors_are_not_assertion_results (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 62, in test_poll_callback_errors_are_not_assertion_results
+    self.case(mode, False)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 18, in case
+    self.assertEqual(code, 0 if mode in ('green', 'pollGreen', 'pollNaN') else 1, output)
+AssertionError: 0 != 1 : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-vjl6aqgl/fixture.spec.mjs:70:8 › witness
+  1 passed (509ms)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.876s
+
+FAILED (failures=1)
+
+callback exceptions become observed mismatches: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_poll_callback_errors_are_not_assertion_results (1 assertion methods fail)
+test_final_poll_interval_never_restarts_an_early_callback (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback) ... FAIL
+
+======================================================================
+FAIL: test_final_poll_interval_never_restarts_an_early_callback (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 58, in test_final_poll_interval_never_restarts_an_early_callback
+    self.case('pollEarlyTimer', True, 1)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+    self.assertEqual((result.valid, result.failed), (valid, failed), output)
+AssertionError: Tuples differ: (False, 0) != (True, 1)
+
+First differing element 0:
+False
+True
+
+- (False, 0)
++ (True, 1) : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-x_b61ma0/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-x_b61ma0/fixture.spec.mjs:70:8 › witness 
+
+    Error: a final clamped sleep restarted the callback
+
+      29 |     } finally {
+      30 |       globalThis.setTimeout = originalTimer;
+    > 31 |       if (calls !== 1) throw new Error('a final clamped sleep restarted the callback');
+         |                              ^
+      32 |     }
+      33 |   }
+      34 |   if (mode === 'pollCallback') await expect.poll(() => { throw new Error('callback failure'); }, polling).toBe(undefined);
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-x_b61ma0/fixture.spec.mjs:31:30)
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-x_b61ma0/fixture.spec.mjs:70:8 › witness 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.866s
+
+FAILED (failures=1)
+
+a final clamped interval restarts the poll callback: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_final_poll_interval_never_restarts_an_early_callback (1 assertion methods fail)
+test_pending_poll_callback_is_not_a_mismatch (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch) ... FAIL
+
+======================================================================
+FAIL: test_pending_poll_callback_is_not_a_mismatch (scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/unittest_producer.py", line 302, in body
+    return self.checked(original(*args, **kwargs), identity + ' body')
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 65, in test_pending_poll_callback_is_not_a_mismatch
+    self.case('pollPending', False)
+  File "/private/tmp/claude-502/s/470510525845/scratchpad/rec/scripts/tests/test_browser_assertion_proof.py", line 19, in case
+    self.assertEqual((result.valid, result.failed), (valid, failed), output)
+AssertionError: Tuples differ: (True, 1) != (False, 0)
+
+First differing element 0:
+True
+False
+
+- (True, 1)
++ (False, 0) : 
+Running 1 test using 1 worker
+
+[1/1] ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-jc3zhd86/fixture.spec.mjs:70:8 › witness
+  1) ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-jc3zhd86/fixture.spec.mjs:70:8 › witness 
+
+    Error: Expected: 1
+    Received: undefined
+
+       at ../../../../../../private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42
+
+      40 |       return (...args) => {
+      41 |         try {
+    > 42 |           const result = Reflect.apply(matcher, object, args);
+         |                                  ^
+      43 |           // This file's own poll answers only a comparison it completed.
+      44 |           return result && typeof result.then === "function"
+      45 |             ? result.catch(error => proven(error, name, isNot, name !== "toBePolled")) : result;
+        at Proxy.toBePolled (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:42:34)
+        at Object.toBe (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:107:81)
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-jc3zhd86/fixture.spec.mjs:36:87)
+    [cause]: Error: PW_ASSERTION:d1599925cbb5192f1ea20dc6977b17c8deb741f0a7e19ca1db3f968c0b89b44c
+        at proven (/private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:24:19)
+        at /private/tmp/claude-502/s/470510525845/scratchpad/rec/spikes/own-renderer/assertion-expect.mjs:45:37
+        at witness (/private/var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-jc3zhd86/fixture.spec.mjs:36:31)
+
+    Error Context: test-results/fixture-witness/error-context.md
+
+
+  1 failed
+    ../../../../../../../../var/folders/_9/zh3hrdwn31d3rqh8r4jv2y5h0000gp/T/pw-browser-protocol-jc3zhd86/fixture.spec.mjs:70:8 › witness 
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.952s
 
 FAILED (failures=1)
 
 an unfinished callback becomes an observed mismatch: KILLED by scripts.tests.test_browser_assertion_proof.BrowserAssertions.test_pending_poll_callback_is_not_a_mismatch (1 assertion methods fail)
-9 of 9 mutants killed
+11 of 11 mutants killed
 memory bound: no process was stopped

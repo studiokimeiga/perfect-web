@@ -301,6 +301,22 @@ passed). Nothing PR #63 changed causes it.
   every case; until then, a test that navigates right after a navigation
   is the pattern to look for.
 
+## Amended, 2026-12-26: Firefox says a navigation stopped
+
+Playwright 1.66.1's Firefox (162) has the Navigation API, and aborts its
+`navigate` event's signal when a load is stopped, as Chromium does. So the page
+takes presses again there with no change to the runtime, which asks whether the
+API is there and not which browser it is. `navigate.spec.mjs` now expects that
+of both. WebKit 27.2 still aborts nothing, and its page stays leaving. (Since
+2026-12-30 it asks which browser it is of one case, going back to a place in the
+page: ADR-0445.)
+
+That left "only once the page is shown again" asked of WebKit alone, where the
+list above has Firefox too, as a reader's older Firefox still is. It has a test
+of its own now, in all three engines, with the Navigation API taken away: the
+stopped page takes no press, and takes one once it is shown again. With `a page
+shown again stays leaving` planted, it fails in each.
+
 ## Amended, 2026-12-26: a page is held until it goes where it is to go
 
 Decision 4 says that from the navigation on the page takes no press. Where the

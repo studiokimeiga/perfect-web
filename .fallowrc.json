@@ -22,7 +22,8 @@
     "site/client/worker.mjs",
     "site/style.css",
     "examples/lettering/lettering.css",
-    "site/www/worker.mjs"
+    "site/www/worker.mjs",
+    "docs/diagnostics/webkit-308691/small.mjs"
   ],
   "workspaces": {
     "patterns": [

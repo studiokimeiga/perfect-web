@@ -263,6 +263,12 @@ head gates remain required. The lifecycle seam tests use Node's experimental
 main-context VM import loader, with its warning retained; production uses no
 Node VM API. See the [diagnostic record](diagnostics/session-renderer-failures-2026-10-29.md).
 
+Since 2026-12-26 a likely cause is known and gone from the tests' WebKit, and
+is not confirmed for these runs: they kept no fault address. WebKit bug 308691
+made valid WebAssembly trap or crash on x86-64 Linux when a signal met the end
+of a call; Playwright 1.58.0's WebKit has it and 1.66.1's does not
+([the record](diagnostics/webkit-308691-2026-12-26.md)).
+
 
 ## Unmerged session repair, 2026-10-26
 
@@ -1100,10 +1106,11 @@ awaited in order. What remains:
   press (no prefetch on hover). The document a page left lingers on the
   host until it is forgotten as idle (120 s). A whole load the user stops
   lets the page take presses again only where the browser says it stopped
-  (Chromium's Navigation API): Firefox 146 has none, and WebKit 26.0's
-  aborts nothing. There the page stays leaving until a link is followed in it
-  or it is loaded again (ADR-0445). A link to a file, or to an empty answer,
-  leaves a page that goes on.
+  (Chromium's Navigation API, and Firefox 162's): Firefox 146 has none, and
+  WebKit's, 27.2's too, aborts nothing. There the page stays leaving until a
+  link is followed in it or it is loaded again (ADR-0445). So it does in Firefox
+  162 where its Back button, to a place in the page, ended the load. A link to a
+  file, or to an empty answer, leaves a page that goes on.
   A press that never answers holds the navigation as long as the browser
   waits for it.
 - **WebKitGTK's network process can crash when a navigation cancels a
@@ -1379,6 +1386,12 @@ itself does not prove complete enforcement. Read the per-record status and the
 [research/implementation boundary](../research/failures/IMPLEMENTATION.md).
 
 ## Evidence and test coverage
+
+**One browser test fails on a Mac and passes on CI** (2026-12-26):
+`e2e/todomvc.spec.mjs`'s "the edit field is focused as it appears, and is the
+one typed in", in Firefox and WebKit, with Playwright 1.58.0 and 1.66.1 alike.
+It presses `End` to reach the end of the title, which there does not move the
+caret, so the "!" it types lands elsewhere. The page is not at fault.
 
 **What train-10's first verify left in the evidence's harness** (the
 integrator's rulings of 2026-10-17):

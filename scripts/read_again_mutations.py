@@ -5,8 +5,11 @@ Each mutant undoes one part of how a page takes its own document: whose
 document it takes, and when; what it leaves alone; how a list's rows and a
 block's arms are told apart; and what it goes on as.
 
-Each must fail `e2e/read-again.spec.mjs` or `e2e/stream.spec.mjs` in
-Chromium, against the staged build: run `BUILD_ONLY=1 bash spikes/own-renderer/run.sh` first. The host's,
+Each must fail `e2e/read-again.spec.mjs` or `e2e/stream.spec.mjs` in Chromium
+or Firefox, against the staged build: run `BUILD_ONLY=1 bash
+spikes/own-renderer/run.sh` first. Firefox is there for a region that came
+after the body: Chromium fills one itself, in a document it reads for this page
+too, since Playwright 1.66.1, and with it alone that mutant survived. The host's,
 the mark, the keys it reads a page at, and what it says of one it could not
 read, must fail the server's `src/tests/page_mark.rs`, at an `assert`.
 
@@ -430,7 +433,8 @@ MUTANTS = [
     ),
 ]
 
-SPEC = ["pnpm", "exec", "playwright", "test", "e2e/read-again.spec.mjs", "e2e/stream.spec.mjs", "--reporter=line", "--project", "chromium",
+SPEC = ["pnpm", "exec", "playwright", "test", "e2e/read-again.spec.mjs", "e2e/stream.spec.mjs", "--reporter=line",
+        "--project=chromium", "--project=firefox",
         # One that fails is enough to know.
         "--max-failures=1"]
 

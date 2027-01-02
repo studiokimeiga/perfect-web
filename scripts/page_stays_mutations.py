@@ -320,8 +320,8 @@ MUTANTS = [
         "a place in the page followed as the next one comes gives this one back",
         "chromium",
         RUNTIME,
-        "since || its.signal.aborted || stays()",
-        "its.signal.aborted || stays()",
+        "since || goesOn || its.signal.aborted || stays()",
+        "goesOn || its.signal.aborted || stays()",
     ),
     (
         "a load that a place in the page ended is not asked for again",
@@ -334,16 +334,15 @@ MUTANTS = [
         "one gone back to is left again",
         "webkit",
         RUNTIME,
-        "    if (since || isBack(e)) return;\n",
-        "    if (since) return;\n",
+        "    if (isBack(e)) return back();\n",
+        "",
     ),
     (
         "one whose reader went back in it is let go as its order's page comes",
         "webkit",
         RUNTIME,
-        "    if (since || isBack(e)) return;\n",
-        "    if (isBack(e)) stays();\n"
-        "    if (since || isBack(e)) return;\n",
+        "    if (isBack(e)) return back();\n",
+        "    if (isBack(e)) return stays();\n",
     ),
     (
         "one its reader came back to is left again",
@@ -419,6 +418,20 @@ MUTANTS = [
         RUNTIME,
         "acted(part, event, modifiers, el, e), { signal: presses.signal });\n",
         "acted(part, event, modifiers, el, e), { signal: life.signal });\n",
+    ),
+    (
+        "Firefox is believed that going back stopped the load",
+        "firefox",
+        RUNTIME,
+        "    if (isBack(e)) return back();\n",
+        "    if (isBack(e)) return;\n",
+    ),
+    (
+        "Chromium is not",
+        "chromium",
+        RUNTIME,
+        "(goesOn ||= signal.aborted && !navigator.userAgentData);",
+        "(goesOn ||= signal.aborted);",
     ),
 ]
 

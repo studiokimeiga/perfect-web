@@ -24,11 +24,27 @@ class BrowserAssertions(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
     def test_native_locator_mismatch_produces_proof(self):
-        self.case('locator', True, 1)
+        for mode in ('locator', 'aria'):
+            self.case(mode, True, 1)
 
     @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
     def test_closed_browser_is_not_a_comparison(self):
-        self.case('closed', False)
+        for mode in ('closed', 'closedWaiting'):
+            self.case(mode, False)
+
+    @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
+    def test_crashed_page_is_not_a_comparison(self):
+        for mode in ('crashed', 'crashedWaiting'):
+            self.case(mode, False)
+
+    @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
+    def test_a_matcher_that_kept_no_log_is_not_a_comparison(self):
+        for mode in ('ariaCrashed', 'urlCrashed', 'urlClosed'):
+            self.case(mode, False)
+
+    @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
+    def test_locator_of_two_elements_is_not_a_comparison(self):
+        self.case('twoElements', False)
 
     @unittest.skipUnless(os.environ.get('PW_BROWSER_PROOF') == '1', 'explicit browser proof recipe')
     def test_invalid_matcher_api_is_not_a_comparison(self):
