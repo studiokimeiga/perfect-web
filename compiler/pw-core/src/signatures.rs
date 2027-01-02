@@ -801,15 +801,11 @@ impl Signatures {
     /// beside it is no secret. [`Signatures::inside`] says that of a value
     /// given away whole.
     pub fn label(&self, ty: &ResolvedType) -> Label {
-        self.label_seen(ty, &mut Some(BTreeSet::new()))
+        self.told_by(&Ty::of(ty), false)
     }
 
     /// And what it is by its name alone, whatever an opaque type is made of.
     pub(crate) fn stated(&self, ty: &ResolvedType) -> Label {
-        self.label_seen(ty, &mut None)
-    }
-
-    fn label_seen(&self, ty: &ResolvedType, seen: &mut Option<BTreeSet<DefId>>) -> Label {
         let mut label = Label::public();
         if let Some(qualifier) = self.privacy_qualifier(ty)
             && let Some(arg) = ty.args().first()
@@ -817,17 +813,8 @@ impl Signatures {
         {
             label = restricted(qualifier, &identity);
         }
-        for arg in ty.args() {
-            label = label.join(&self.label_seen(arg, seen));
-        }
-        let mut opened = |d: &DefId| seen.as_mut().is_some_and(|seen| seen.insert(*d));
-        if let Some(def) = ty.def_id().filter(&mut opened) {
-            let made_of = self.type_decl(def).and_then(|t| t.representation.as_ref());
-            if let Some(made_of) = made_of.and_then(TypeResolution::resolved) {
-                label = label.join(&self.label_seen(made_of, seen));
-            }
-        }
-        label
+        let args = ty.args().iter();
+        args.fold(label, |l, arg| l.join(&self.stated(arg)))
     }
 
     /// **What a value of type `ty` tells whoever is given all of it**: what it
@@ -842,25 +829,48 @@ impl Signatures {
     /// And of what is known of a type: `Ok(c)` is a `Result` of a `Creds` or
     /// of something the program does not say, and a `Creds` is in it.
     pub(crate) fn inside_known(&self, ty: &Ty) -> Label {
-        let mut told = Label::public();
-        self.inside_seen(ty, &mut BTreeSet::new(), &mut told);
-        told
+        self.told_by(ty, true)
     }
 
-    fn inside_seen(&self, ty: &Ty, seen: &mut BTreeSet<DefId>, told: &mut Label) {
-        if let Ty::Nominal(def, args) = ty {
-            *told = told.join(&self.qualified(*def, args));
-            if seen.insert(*def) {
-                for (_, part) in self.parts(*def) {
-                    if let Some(ty) = part.resolved() {
-                        self.inside_seen(&Ty::of(ty), seen, told);
-                    }
-                }
+    /// What `ty` is and is made of: all that is in a value of it where it is given
+    /// `whole`, and else only what it is applied to and what an opaque type is.
+    ///
+    /// **Each part is read under what its type is applied to**: a `Scoped<SessionId>`
+    /// whose field is a `Session<S>` has a `Session<SessionId>` in it. A type made of
+    /// itself at another type has no end of those, so once much has been read each is
+    /// read once more, as it is declared: what is then told of a `Session<S>` is that it
+    /// is somebody's, and not whose.
+    fn told_by(&self, ty: &Ty, whole: bool) -> Label {
+        let mut told = Label::public();
+        let (mut applied, mut declared) = (BTreeSet::new(), BTreeSet::new());
+        let (mut next, mut read) = (vec![ty.clone()], 0);
+        while let Some(ty) = next.pop() {
+            read += size(&ty);
+            let soon = read <= SOON;
+            if let Ty::Nominal(def, args) = &ty {
+                told = told.join(&self.qualified(*def, args));
+                let first = if soon {
+                    let of: Option<Vec<_>> = args.iter().map(|a| self.identity(a)).collect();
+                    of.is_none_or(|of| applied.insert((*def, of)))
+                } else {
+                    declared.insert(*def)
+                };
+                // An opaque type is what it is made of. What a field or a case has in it
+                // is in the value, and the value is not that.
+                let parts = self.parts(*def).filter(|(name, _)| whole || name.is_none());
+                let parts = parts.filter_map(|(_, part)| part.resolved().map(Ty::of));
+                next.extend(parts.filter(|_| first).map(|part| match soon {
+                    true => crate::values::substituted(&part, *def, args),
+                    false => part,
+                }));
+            }
+            match &ty {
+                _ if whole => next.extend(self.held(&ty).cloned()),
+                Ty::Builtin(_, args) | Ty::Nominal(_, args) => next.extend(args.iter().cloned()),
+                _ => {}
             }
         }
-        for arg in self.held(ty) {
-            self.inside_seen(arg, seen, told);
-        }
+        told
     }
 
     /// **Where in a value of type `ty` what `of` restricts is**: the names of
@@ -875,7 +885,7 @@ impl Signatures {
         let mut next = VecDeque::from([(ty.clone(), Vec::new())]);
         while let Some((ty, path)) = next.pop_front() {
             read += size(&ty);
-            if read > 2_000 {
+            if read > SOON {
                 break;
             }
             if self.identity(&ty).is_some_and(|ty| !seen.insert(ty)) {
@@ -1026,6 +1036,10 @@ impl Signatures {
         self.host.contains(&def)
     }
 }
+
+/// How many types are read, of all that a type is made of, before it is taken to have no
+/// end of them.
+const SOON: usize = 2_000;
 
 /// How many types `ty` is written with.
 fn size(ty: &Ty) -> usize {

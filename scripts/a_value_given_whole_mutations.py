@@ -35,8 +35,8 @@ MUTANTS = [
     (
         "an opaque type is not what it is made of",
         SIGNATURES,
-        "                label = label.join(&self.label_seen(made_of, seen));\n",
-        "                let _ = made_of;\n",
+        "filter(|(name, _)| whole || name.is_none());\n",
+        "filter(|_| whole);\n",
     ),
     (
         "a record holds nothing",
@@ -61,8 +61,26 @@ MUTANTS = [
     (
         "what a type is applied to holds nothing",
         SIGNATURES,
-        "            self.inside_seen(arg, seen, told);\n",
-        "            let _ = arg;\n",
+        "                _ if whole => next.extend(self.held(&ty).cloned()),\n",
+        "                _ if whole => {}\n",
+    ),
+    (
+        "a part is what its type declares, whatever that is applied to",
+        SIGNATURES,
+        "                next.extend(parts.filter(|_| first).map(|part| match soon {\n",
+        "                next.extend(parts.filter(|_| first).map(|part| match soon && false {\n",
+    ),
+    (
+        "a type is read once, whatever it is applied to",
+        SIGNATURES,
+        "                    of.is_none_or(|of| applied.insert((*def, of)))\n",
+        "                    of.is_none_or(|of| applied.insert((*def, of[..0].to_vec())))\n",
+    ),
+    (
+        "what is reached after much has been read holds nothing",
+        SIGNATURES,
+        "                    declared.insert(*def)\n",
+        "                    declared.insert(*def) && false\n",
     ),
     (
         "a function in a record is what it answers",

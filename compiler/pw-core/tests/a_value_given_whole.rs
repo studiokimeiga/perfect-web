@@ -957,6 +957,64 @@ fn what_a_page_leaves_for_its_handlers_is_left_whole() {
     );
 }
 
+/// What is in a value of a type that is applied to something is what that makes it: a
+/// `Scoped<SessionId>` has this session's value in it, and the page of a session may leave
+/// that, as it may leave a `Mine`.
+#[test]
+fn what_is_in_a_value_is_read_under_what_its_type_is_applied_to() {
+    let page = |ty: &str| {
+        let types = "type Other = Other(String)\n\
+             type Scoped<S> = Scoped { session: Session<S>, n: Int }\n\
+             type Of<S> = Of(Session<S>) | No\n\
+             type Far<S> = Far { near: List<Scoped<S>> }\n\
+             type Both<S, T> = Both { a: Scoped<S>, b: Scoped<T> }\n\
+             type Chain<S> = Chain { s: Session<S>, next: Option<Chain<S>> }\n\
+             type Deep<S> = Deep { s: Session<SessionId>, next: Option<Deep<List<S>>> }\n\
+             type After<S> = After { last: Creds, next: Option<After<List<S>>> }\n\
+             type Worse<S> = Worse { next: Option<Worse<List<S>>>, s: Session<S> }\n\
+             opaque type Kept<S> = Session<S>\n\
+             opaque type Pairs<S, T> = Two<Kept<S>, Kept<T>>\n";
+        let src = format!(
+            "{types}command Send(it: {ty}) -> () !{{}} {{ () }}\n\
+             session page P(m: {ty}) {{\n    view {{ <button type=\"button\" \
+             on:press={{() => {{ Send(m) }}}}>\"x\"</button> }}\n}}"
+        );
+        count(&src, "PW5007")
+    };
+    let mut wrong = Vec::new();
+    for (ty, told) in [
+        ("Mine", 0),
+        ("Session<SessionId>", 0),
+        ("Scoped<SessionId>", 0),
+        ("Scoped<Other>", 1),
+        ("Of<SessionId>", 0),
+        ("Of<Other>", 1),
+        ("Far<SessionId>", 0),
+        ("Far<Other>", 1),
+        ("Both<SessionId, SessionId>", 0),
+        ("Both<SessionId, Other>", 1),
+        ("Both<Other, SessionId>", 1),
+        ("Pair<Scoped<SessionId>>", 0),
+        ("Pair<Scoped<Other>>", 1),
+        ("Chain<SessionId>", 0),
+        ("Chain<Other>", 1),
+        ("Kept<SessionId>", 0),
+        ("Kept<Other>", 1),
+        ("Pairs<SessionId, SessionId>", 0),
+        ("Pairs<SessionId, Other>", 1),
+        ("Pairs<Other, SessionId>", 1),
+        // Each holds one of itself at another type, and has no end of those.
+        ("Deep<Int>", 0),
+        ("Worse<SessionId>", 1),
+        ("After<Int>", 1),
+    ] {
+        if page(ty) != told {
+            wrong.push(ty);
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 #[test]
 fn a_manifest_is_told_where_in_it_the_private_value_is() {
     let src = format!(
