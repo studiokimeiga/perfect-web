@@ -190,15 +190,15 @@ something it is given, or a signal it reads, has grown.
 
 ## Evidence
 
-- `compiler/pw-core/tests/labels_across_views.rs`: 1,403 programs, 800
-  told at the places named and nothing else, and 603 neighbours told nothing.
+- `compiler/pw-core/tests/labels_across_views.rs`: 1,426 programs, 816
+  told at the places named and nothing else, and 610 neighbours told nothing.
   Among the neighbours: a public prop beside a private one, a private log,
   another page's signal, a view's own, a handler beside a block, an attribute
   that decides nothing, a key and a press on an element that shows a private
   value, a button that says a reader's name and waits on a public signal, a form
   with a private button and one that is always there, a form beside another, and
   a handler that logs none of what it is given.
-- `scripts/labels_across_views_mutations.py`: 713 mutants, all killed.
+- `scripts/labels_across_views_mutations.py`: 717 mutants, all killed.
   `just e14-labels-across-views` records both.
 - `pw check` says the same as at `7b6f9c17` of all 529 programs that
   `scripts/check_build_programs.py` makes of the repository's `.pw` files, some
@@ -261,6 +261,14 @@ something it is given, or a signal it reads, has grown.
     asked of the one, and not of the other. What came of that review was not reviewed
     again. Pages made of each thing that has a key in each that may shut found one more:
     a button in a `<fieldset>` that is `disabled` was taken to be there to press.
+- **A review at the pull request found one that is not about what is told.** A view
+  that shows itself inside what may shut it, written below the page that shows it,
+  was followed for ever, and took memory as it went, wherever a radio button that is
+  `required` and off was asked what shuts it. A valid page did it. Each body is asked
+  of once now, and a second way to one answers as two places in a page do. The view
+  written first gave the same answer before. The repository's own mutant of two
+  places in a page was not held by any test once that stood before it: one showed it
+  twice in a page, and now there is one in a page and in the layout around it.
 - **A browser as the judge.** The second review's generator had its programs
   decided by an interpreter of HTML written for it, which held what this code
   held: neither knew what the later reviews found, and "none is missed" said only

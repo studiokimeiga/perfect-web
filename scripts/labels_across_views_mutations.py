@@ -4475,8 +4475,15 @@ MUTANTS = [
         "a.any(|(page, at)| b.get(page).is_none_or(|b| b == at))",
     ),
     (
-        "a view shown in two places is in the last",
+        "a view shown in two places is in the one that is read first",
         "a_radio_button_waits_with_another_only_where_one_thing_shuts_both",
+        LABELS,
+        "Some(was) if was != at => return None,",
+        "Some(was) if was != at => continue,",
+    ),
+    (
+        "one shown in a page and in the layout around it is in the last",
+        "a_radio_button_in_a_page_and_in_its_layout_is_in_two_places",
         LABELS,
         "if was.is_some_and(|was| was != at) {",
         "if was.is_some_and(|was| was != at) && false {",
